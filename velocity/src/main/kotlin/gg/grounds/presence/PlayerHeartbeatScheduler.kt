@@ -2,10 +2,11 @@ package gg.grounds.presence
 
 import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.scheduler.ScheduledTask
+import gg.grounds.PlayerMessage
+import gg.grounds.listener.LoginMessageRenderer
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
-import net.kyori.adventure.text.Component
 import org.slf4j.Logger
 
 class PlayerHeartbeatScheduler(
@@ -74,9 +75,14 @@ class PlayerHeartbeatScheduler(
                         .firstOrNull { player ->
                             presenceService.lease(player)?.sessionId == lease.sessionId
                         }
-                        ?.disconnect(
-                            Component.text("Your session could not be verified. Please reconnect.")
-                        )
+                        ?.let { player ->
+                            player.disconnect(
+                                LoginMessageRenderer.render(
+                                    PlayerMessage.LOGIN_SESSION_UNVERIFIED,
+                                    player,
+                                )
+                            )
+                        }
                 }
             } else {
                 expired.forEach { lease ->
@@ -84,9 +90,14 @@ class PlayerHeartbeatScheduler(
                         .firstOrNull { player ->
                             presenceService.lease(player)?.sessionId == lease.sessionId
                         }
-                        ?.disconnect(
-                            Component.text("Presence verification expired. Please reconnect.")
-                        )
+                        ?.let { player ->
+                            player.disconnect(
+                                LoginMessageRenderer.render(
+                                    PlayerMessage.LOGIN_SESSION_EXPIRED,
+                                    player,
+                                )
+                            )
+                        }
                 }
             }
             logger.error(

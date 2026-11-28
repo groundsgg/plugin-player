@@ -56,7 +56,7 @@ class AlertSettingsFlowTest {
     private fun alertClick(dialog: SettingsDialog, setting: String): Key {
         val hint =
             when (setting) {
-                "friend-alerts" -> "Tell me when friends"
+                "friend-alerts" -> "Get notified when your friends"
                 "party-invites" -> "Let players invite"
                 else -> "Play a sound"
             }

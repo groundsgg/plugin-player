@@ -25,7 +25,7 @@ class PlayerMessagesTest {
             )
 
         assertEquals(
-            "Unbekannte Sprache '<red>xx</red>'. Verfügbar: en, de, es, fr",
+            "Du kannst '<red>xx</red>' nicht auswählen. Wähle deine Sprache: en, de, es, fr",
             plain.serialize(rendered),
         )
         assertEquals(SystemCategory.GENERAL, PlayerMessage.LANG_UNKNOWN.category)
