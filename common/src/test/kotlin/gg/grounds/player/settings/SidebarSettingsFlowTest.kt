@@ -61,7 +61,7 @@ class SidebarSettingsFlowTest {
             nodes(dialog.body).first {
                 val hover = it.hoverEvent()?.value() as? Component
                 hover != null &&
-                    plain.serialize(hover).startsWith("Show the scoreboard") &&
+                    plain.serialize(hover).startsWith("Show your sidebar") &&
                     it.clickEvent() != null
             }
         return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()

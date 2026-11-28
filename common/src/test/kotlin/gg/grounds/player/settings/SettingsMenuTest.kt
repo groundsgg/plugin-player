@@ -114,10 +114,10 @@ class SettingsMenuTest {
     @Test
     fun `each language reads its own bundle, not the English fallback`() {
         val title = SettingsMessage.SETTINGS_TITLE
-        assertEquals("Settings", english(title))
-        assertEquals("Einstellungen", texts.getValue("de")(title))
-        assertEquals("Options", texts.getValue("fr")(title))
-        assertEquals("Ajustes", texts.getValue("es")(title))
+        assertEquals("Your settings", english(title))
+        assertEquals("Deine Einstellungen", texts.getValue("de")(title))
+        assertEquals("Tes réglages", texts.getValue("fr")(title))
+        assertEquals("Tus ajustes", texts.getValue("es")(title))
     }
 
     @Test
@@ -142,7 +142,7 @@ class SettingsMenuTest {
         assertEquals("Client default", index(null))
         assertEquals("Deutsch", index("de"))
         assertEquals("Deutsch", index("de-DE"))
-        assertEquals("Español", index("es"))
+        assertEquals("español", index("es"))
         assertEquals("Client default", index("ja"))
     }
 
@@ -172,8 +172,11 @@ class SettingsMenuTest {
 
     @Test
     fun `the voice row says where the voice is, or why there is none`() {
-        assertEquals("Not on this server", SettingsMenu.voiceName(null, english))
-        assertEquals("No mod connected", SettingsMenu.voiceName(VoiceStatus(false, null), english))
+        assertEquals("You cannot use voice on this server", SettingsMenu.voiceName(null, english))
+        assertEquals(
+            "You have no voice mod connected",
+            SettingsMenu.voiceName(VoiceStatus(false, null), english),
+        )
         assertEquals("Nearby", SettingsMenu.voiceName(VoiceStatus(true, null), english))
         assertEquals("Team Red", SettingsMenu.voiceName(VoiceStatus(true, "Team Red"), english))
     }

@@ -1,5 +1,6 @@
 package gg.grounds.locale
 
+import gg.grounds.i18n.SupportedLocales
 import java.util.Locale
 
 /**
@@ -13,13 +14,7 @@ import java.util.Locale
  * Ordered (LinkedHashMap) so the command lists them the same way every time.
  */
 object SupportedLanguages {
-    val ALL: Map<String, Locale> =
-        linkedMapOf(
-            "en" to Locale.ENGLISH,
-            "de" to Locale.GERMAN,
-            "fr" to Locale.FRENCH,
-            "es" to Locale.forLanguageTag("es"),
-        )
+    val ALL: Map<String, Locale> = SupportedLocales.ALL.associateBy { it.language }
 
     /** The [Locale] for a supported tag (case-insensitive), or null if it is not one we ship. */
     fun parse(tag: String): Locale? = ALL[tag.lowercase()]

@@ -7,6 +7,7 @@ import com.velocitypowered.api.command.BrigadierCommand
 import com.velocitypowered.api.command.CommandSource
 import com.velocitypowered.api.proxy.Player
 import gg.grounds.PlayerMessage
+import gg.grounds.i18n.SupportedLocales
 import gg.grounds.i18n.Translations
 import gg.grounds.locale.PlayerLocaleCache
 import gg.grounds.locale.SupportedLanguages
@@ -65,11 +66,15 @@ object LangCommand {
                             }
 
                             cache.choose(player, locale)
-                            messages.send(player, PlayerMessage.LANG_SET, "code" to code)
+                            messages.send(
+                                player,
+                                PlayerMessage.LANG_SET,
+                                "language" to SupportedLocales.displayName(locale, locale),
+                            )
                             CompletableFuture.runAsync {
                                 if (!presence.setLocale(player.uniqueId, code)) {
                                     logger.warn(
-                                        "Failed to persist locale (player={}, code={})",
+                                        "Locale persistence failed (playerId={}, code={})",
                                         player.uniqueId,
                                         code,
                                     )
@@ -82,5 +87,5 @@ object LangCommand {
         return BrigadierCommand(node.build())
     }
 
-    private fun available(): String = SupportedLanguages.ALL.keys.joinToString(", ")
+    private fun available(): String = SupportedLocales.commandChoices()
 }

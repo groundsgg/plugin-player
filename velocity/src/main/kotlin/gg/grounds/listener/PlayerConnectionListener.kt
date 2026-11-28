@@ -56,7 +56,10 @@ class PlayerConnectionListener(
                 ) {
                     deny(
                         event,
-                        Component.text("This transfer could not be verified. Please reconnect."),
+                        LoginMessageRenderer.render(
+                            PlayerMessage.LOGIN_TRANSFER_FAILED,
+                            event.player,
+                        ),
                     )
                     return@async
                 }
@@ -151,7 +154,7 @@ class PlayerConnectionListener(
                         TransferAdmissionBridge.complete(player)
                     if (result !is ExactPlayerLoginResult.Accepted)
                         player.disconnect(
-                            Component.text("This transfer could not be verified. Please reconnect.")
+                            LoginMessageRenderer.render(PlayerMessage.LOGIN_TRANSFER_FAILED, player)
                         )
                     return@async
                 }
@@ -164,13 +167,13 @@ class PlayerConnectionListener(
                         player.uniqueId,
                     )
                     player.disconnect(
-                        Component.text("This transfer could not be verified. Please reconnect.")
+                        LoginMessageRenderer.render(PlayerMessage.LOGIN_TRANSFER_FAILED, player)
                     )
                     return@async
                 }
                 if (bytes.size > MAX_HANDOFF_COOKIE_BYTES) {
                     player.disconnect(
-                        Component.text("This transfer could not be verified. Please reconnect.")
+                        LoginMessageRenderer.render(PlayerMessage.LOGIN_TRANSFER_FAILED, player)
                     )
                     return@async
                 }
@@ -179,7 +182,7 @@ class PlayerConnectionListener(
                 val token = json.get("token")?.asString()?.takeIf(String::isNotBlank)
                 if (playerId != player.uniqueId.toString() || token == null) {
                     player.disconnect(
-                        Component.text("This transfer could not be verified. Please reconnect.")
+                        LoginMessageRenderer.render(PlayerMessage.LOGIN_TRANSFER_FAILED, player)
                     )
                     return@async
                 }
@@ -198,14 +201,14 @@ class PlayerConnectionListener(
                             result,
                         )
                         player.disconnect(
-                            Component.text("This transfer could not be verified. Please reconnect.")
+                            LoginMessageRenderer.render(PlayerMessage.LOGIN_TRANSFER_FAILED, player)
                         )
                     }
                 }
             } catch (e: Exception) {
                 logger.warn("Player session handoff unavailable (playerId={})", player.uniqueId, e)
                 player.disconnect(
-                    Component.text("This transfer could not be verified. Please reconnect.")
+                    LoginMessageRenderer.render(PlayerMessage.LOGIN_TRANSFER_FAILED, player)
                 )
             } finally {
                 handoffCookies.remove(player)

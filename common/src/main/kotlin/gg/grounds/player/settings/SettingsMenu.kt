@@ -412,13 +412,10 @@ class SettingsMenu<P : Audience>(
     companion object {
         /** Named in their own language. Codes match the proxy's `/lang` (plugin-player). */
         internal val LANGUAGES =
-            listOf(
-                Language("Client default", null),
-                Language("English", "en"),
-                Language("Deutsch", "de"),
-                Language("Français", "fr"),
-                Language("Español", "es"),
-            )
+            listOf(Language("Client default", null)) +
+                gg.grounds.i18n.SupportedLocales.ALL.map {
+                    Language(gg.grounds.i18n.SupportedLocales.displayName(it, it), it.language)
+                }
 
         /** Region codes are continents (`<code>.geo.<domain>`); unknown ones show as the code. */
         private val REGION_NAMES =
