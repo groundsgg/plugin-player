@@ -17,28 +17,33 @@ class PlayerLocaleCache {
         val player: Player,
         val locale: Locale? = null,
         val pendingRead: Read? = null,
+        val pendingWrite: Write? = null,
     )
 
     internal class Read(val player: Player)
 
+    internal class Write(val player: Player)
+
     fun get(playerId: UUID): Locale? = cache[playerId]?.locale
 
-    internal fun beginLoginRead(player: Player): Read? {
-        val read = Read(player)
+    internal fun register(player: Player): Boolean {
+        val connection = Entry(player)
         val entry =
             cache.compute(player.uniqueId) { _, current ->
-                if (player.isActive && current?.player !== player) Entry(player, pendingRead = read)
-                else current
+                if (player.isActive && current?.player !== player) connection else current
             }
-        return read.takeIf { entry?.pendingRead === it }
+        return entry === connection
     }
 
     internal fun beginRefresh(player: Player): Read? {
         val read = Read(player)
         val entry =
             cache.computeIfPresent(player.uniqueId) { _, current ->
-                if (current.player === player && player.isActive) current.copy(pendingRead = read)
-                else current
+                if (current.player === player && player.isActive && current.pendingWrite == null) {
+                    current.copy(pendingRead = read)
+                } else {
+                    current
+                }
             }
         return read.takeIf { entry?.pendingRead === it }
     }
@@ -58,19 +63,38 @@ class PlayerLocaleCache {
         }
     }
 
+    internal fun discardRead(read: Read) {
+        cache.computeIfPresent(read.player.uniqueId) { _, current ->
+            if (current.pendingRead === read) current.copy(pendingRead = null) else current
+        }
+    }
+
     /**
      * Records the chosen language and makes it the connection's effective locale. Velocity uses it
      * for translatable messages and the player's `Identity.LOCALE` pointer, including messages
-     * relayed from another proxy. Any read started before the manual choice is superseded.
+     * relayed from another proxy. The choice supersedes earlier reads and fences refreshes while
+     * the preference write is pending.
      */
-    fun choose(player: Player, locale: Locale) {
-        cache.compute(player.uniqueId) { _, current ->
-            if (player.isActive && (current == null || current.player === player)) {
-                player.effectiveLocale = locale
-                Entry(player, locale)
-            } else {
-                current
+    internal fun choose(player: Player, locale: Locale): Write? {
+        val write = Write(player)
+        val entry =
+            cache.compute(player.uniqueId) { _, current ->
+                if (player.isActive && (current == null || current.player === player)) {
+                    player.effectiveLocale = locale
+                    Entry(player, locale, pendingWrite = write)
+                } else {
+                    current
+                }
             }
+        return write.takeIf { entry?.pendingWrite === it }
+    }
+
+    internal fun isPending(write: Write): Boolean =
+        cache[write.player.uniqueId]?.pendingWrite === write
+
+    internal fun completeWrite(write: Write) {
+        cache.computeIfPresent(write.player.uniqueId) { _, current ->
+            if (current.pendingWrite === write) current.copy(pendingWrite = null) else current
         }
     }
 

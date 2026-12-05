@@ -17,7 +17,9 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -78,26 +80,107 @@ class LocaleConnectionListenerTest {
             runEventTask(listener.onPostLogin(PostLoginEvent(connection.player)))
             assertEquals(Locale.GERMAN, connection.effectiveLocale)
 
-            val backend =
-                Proxy.newProxyInstance(
-                    ServerConnection::class.java.classLoader,
-                    arrayOf(ServerConnection::class.java),
-                ) { _, method, _ ->
-                    check(method.name == "getPlayer")
-                    connection.player
-                } as ServerConnection
-            val message =
-                PluginMessageEvent(
-                    backend,
-                    connection.player,
-                    LocaleConnectionListener.CHANNEL,
-                    byteArrayOf(),
-                )
-            runEventTask(listener.onPluginMessage(message))
+            runEventTask(listener.onPluginMessage(backendRefresh(connection.player)))
 
             assertNull(cache.get(connection.player.uniqueId))
             assertNull(connection.effectiveLocale)
         }
+    }
+
+    @Test
+    fun localeReadAdmissionBoundsActiveAndQueuedWork() {
+        val active = 1
+        val pending = 1
+        val ready = CountDownLatch(active)
+        val release = CountDownLatch(1)
+        val connections = List(active + pending + 1) { TestPlayer(UUID.randomUUID()) }
+        withLocaleListener(
+            locale = {
+                ready.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                "de"
+            },
+            activeReads = active,
+            pendingReads = pending,
+        ) { cache, listener ->
+            connections.forEach {
+                cache.completeWrite(checkNotNull(cache.choose(it.player, Locale.FRENCH)))
+            }
+            val tasks = connections.map { listener.onPluginMessage(backendRefresh(it.player)) }
+            try {
+                assertTrue(ready.await(5, TimeUnit.SECONDS))
+                assertEquals(active + pending, tasks.count { it != null })
+                assertNull(tasks.last())
+                assertEquals(Locale.FRENCH, cache.get(connections.last().player.uniqueId))
+                assertEquals(Locale.FRENCH, connections.last().effectiveLocale)
+            } finally {
+                release.countDown()
+            }
+            tasks.take(active + pending).forEach(::runEventTask)
+            assertEquals(Locale.GERMAN, connections[0].effectiveLocale)
+            assertEquals(Locale.GERMAN, connections[1].effectiveLocale)
+        }
+    }
+
+    @Test
+    fun admissionDeadlineDiscardsActiveAndQueuedReads() {
+        val active = TestPlayer(UUID.randomUUID())
+        val queued = TestPlayer(UUID.randomUUID())
+        val later = TestPlayer(UUID.randomUUID())
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val gets = AtomicInteger()
+        val deadlines = LinkedBlockingQueue<CompletableFuture<String?>>()
+        withLocaleListener(
+            locale = {
+                if (gets.incrementAndGet() == 1) {
+                    started.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                }
+                "de"
+            },
+            activeReads = 1,
+            pendingReads = 1,
+            armTimeout = { result, _ -> deadlines.add(result) },
+        ) { cache, listener ->
+            cache.completeWrite(checkNotNull(cache.choose(active.player, Locale.FRENCH)))
+            val activeRead = checkNotNull(listener.onPluginMessage(backendRefresh(active.player)))
+            try {
+                assertTrue(started.await(5, TimeUnit.SECONDS))
+                val queuedRead = checkNotNull(listener.onPostLogin(PostLoginEvent(queued.player)))
+                repeat(2) {
+                    checkNotNull(deadlines.poll()).completeExceptionally(TimeoutException())
+                }
+                runEventTask(activeRead)
+                runEventTask(queuedRead)
+                assertEquals(1, gets.get())
+                assertEquals(Locale.FRENCH, active.effectiveLocale)
+                assertNull(queued.effectiveLocale)
+            } finally {
+                release.countDown()
+            }
+
+            val laterRead = checkNotNull(listener.onPostLogin(PostLoginEvent(later.player)))
+            runEventTask(laterRead)
+
+            assertEquals(2, gets.get(), "the expired queued read never reached service-player")
+            assertEquals(Locale.GERMAN, later.effectiveLocale)
+            assertEquals(Locale.FRENCH, cache.get(active.player.uniqueId))
+            assertEquals(Locale.FRENCH, active.effectiveLocale)
+            assertNull(cache.get(queued.player.uniqueId))
+        }
+    }
+
+    private fun backendRefresh(player: Player): PluginMessageEvent {
+        val backend =
+            Proxy.newProxyInstance(
+                ServerConnection::class.java.classLoader,
+                arrayOf(ServerConnection::class.java),
+            ) { _, method, _ ->
+                check(method.name == "getPlayer")
+                player
+            } as ServerConnection
+        return PluginMessageEvent(backend, player, LocaleConnectionListener.CHANNEL, byteArrayOf())
     }
 
     private class HeldLocaleRead(
@@ -134,26 +217,41 @@ class LocaleConnectionListenerTest {
 
     private fun withLocaleListener(
         locale: () -> String,
+        activeReads: Int = 4,
+        pendingReads: Int = 128,
+        armTimeout: (CompletableFuture<String?>, Long) -> Unit = { result, remaining ->
+            result.orTimeout(remaining, TimeUnit.NANOSECONDS)
+        },
         test: (PlayerLocaleCache, LocaleConnectionListener) -> Unit,
     ) {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            exchange.use {
-                check(exchange.requestURI.path.endsWith("/locale"))
-                val response = """{"locale":"${locale()}"}""".toByteArray()
-                exchange.sendResponseHeaders(200, response.size.toLong())
-                exchange.responseBody.use { body -> body.write(response) }
+        Executors.newVirtualThreadPerTaskExecutor().use { workers ->
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.executor = workers
+            server.createContext("/") { exchange ->
+                exchange.use {
+                    check(exchange.requestURI.path.endsWith("/locale"))
+                    val response = """{"locale":"${locale()}"}""".toByteArray()
+                    exchange.sendResponseHeaders(200, response.size.toLong())
+                    exchange.responseBody.use { body -> body.write(response) }
+                }
             }
-        }
-        server.start()
-        try {
-            PlayerPresenceService().use { presence ->
-                presence.configure("http://127.0.0.1:${server.address.port}")
-                val cache = PlayerLocaleCache()
-                test(cache, LocaleConnectionListener(cache, presence))
+            server.start()
+            try {
+                PlayerPresenceService().use { presence ->
+                    presence.configure("http://127.0.0.1:${server.address.port}")
+                    val cache = PlayerLocaleCache()
+                    LocaleConnectionListener(
+                            cache,
+                            presence,
+                            activeReads,
+                            pendingReads,
+                            armTimeout = armTimeout,
+                        )
+                        .use { test(cache, it) }
+                }
+            } finally {
+                server.stop(0)
             }
-        } finally {
-            server.stop(0)
         }
     }
 

@@ -5,11 +5,16 @@ import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.connection.PluginMessageEvent
 import com.velocitypowered.api.event.connection.PostLoginEvent
+import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier
 import gg.grounds.locale.PlayerLocaleCache
 import gg.grounds.locale.SupportedLanguages
 import gg.grounds.presence.PlayerPresenceService
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Seeds the [PlayerLocaleCache] from the player's stored preference on join, and clears it on
@@ -17,26 +22,40 @@ import gg.grounds.presence.PlayerPresenceService
  * started them.
  *
  * A backend that changed the preference itself (the lobby's `/settings`) says so with an empty
- * plugin message on [CHANNEL]. The message is a nudge, not a value: the language is read again from
- * service-player and applied like at join, effective locale included, so a backend cannot set
- * anything the store does not hold, and a client — which can send any plugin message it likes — is
- * ignored outright.
+ * plugin message on [CHANNEL]. The proxy reads the current value from service-player. The client
+ * cannot initiate a refresh.
  */
 class LocaleConnectionListener(
     private val cache: PlayerLocaleCache,
     private val presence: PlayerPresenceService,
-) {
+    activeReads: Int = 4,
+    pendingReads: Int = 128,
+    readBudgetMillis: Long = 2_000,
+    private val armTimeout: (CompletableFuture<String?>, Long) -> Unit = { result, remaining ->
+        result.orTimeout(remaining, TimeUnit.NANOSECONDS)
+    },
+) : AutoCloseable {
+    private val readBudgetNanos = TimeUnit.MILLISECONDS.toNanos(readBudgetMillis)
+    private val workers =
+        ThreadPoolExecutor(
+            activeReads,
+            activeReads,
+            0,
+            TimeUnit.SECONDS,
+            ArrayBlockingQueue(pendingReads),
+            Thread.ofPlatform().daemon().name("grounds-player-locale-read-", 0).factory(),
+        )
+
     @Subscribe
     fun onPostLogin(event: PostLoginEvent): EventTask? =
-        cache.beginLoginRead(event.player)?.let { readStored(it, resetOnMissing = false) }
+        if (cache.register(event.player)) readStored(event.player, resetOnMissing = false) else null
 
     @Subscribe
     fun onPluginMessage(event: PluginMessageEvent): EventTask? {
         if (event.identifier != CHANNEL) return null
-        // never forward it to the client, whoever sent it
         event.result = PluginMessageEvent.ForwardResult.handled()
         val player = (event.source as? ServerConnection)?.player ?: return null
-        return cache.beginRefresh(player)?.let { readStored(it, resetOnMissing = true) }
+        return readStored(player, resetOnMissing = true)
     }
 
     @Subscribe
@@ -44,14 +63,48 @@ class LocaleConnectionListener(
         cache.remove(event.player)
     }
 
-    private fun readStored(read: PlayerLocaleCache.Read, resetOnMissing: Boolean): EventTask =
-        EventTask.async {
-            if (!cache.isPending(read)) return@async
-            val tag = presence.getLocale(read.player.uniqueId)
-            if (tag != null || resetOnMissing) {
-                cache.applyRead(read, tag?.let(SupportedLanguages::parse))
+    private fun readStored(player: Player, resetOnMissing: Boolean): EventTask? {
+        val start = System.nanoTime()
+        val (read, result, work) =
+            synchronized(workers) {
+                if (workers.isShutdown || workers.queue.remainingCapacity() == 0) return null
+                val read = cache.beginRefresh(player) ?: return null
+                val result = CompletableFuture<String?>()
+                val work = Runnable {
+                    if (!result.isDone && hasTimeRemaining(start) && cache.isPending(read)) {
+                        result.complete(presence.getLocale(player.uniqueId))
+                    } else {
+                        result.complete(null)
+                    }
+                }
+                workers.execute(work)
+                Triple(read, result, work)
             }
-        }
+        val remaining = (readBudgetNanos - (System.nanoTime() - start)).coerceAtLeast(0)
+        val completed =
+            result.handle { tag, failure ->
+                if (
+                    failure == null &&
+                        !workers.isShutdown &&
+                        hasTimeRemaining(start) &&
+                        (tag != null || resetOnMissing)
+                ) {
+                    cache.applyRead(read, tag?.let(SupportedLanguages::parse))
+                } else {
+                    cache.discardRead(read)
+                }
+                if (failure != null) workers.remove(work)
+                Unit
+            }
+        armTimeout(result, remaining)
+        return EventTask.resumeWhenComplete(completed)
+    }
+
+    private fun hasTimeRemaining(start: Long): Boolean = System.nanoTime() - start < readBudgetNanos
+
+    override fun close() {
+        synchronized(workers) { workers.shutdown() }
+    }
 
     companion object {
         val CHANNEL: MinecraftChannelIdentifier =

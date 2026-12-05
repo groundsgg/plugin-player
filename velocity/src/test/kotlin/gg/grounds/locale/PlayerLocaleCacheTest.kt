@@ -6,6 +6,7 @@ import java.util.Locale
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PlayerLocaleCacheTest {
@@ -49,7 +50,8 @@ class PlayerLocaleCacheTest {
     fun aStoredPreferenceCanBeClearedToFollowTheClient() {
         val cache = PlayerLocaleCache()
         val fake = FakePlayer(UUID.randomUUID())
-        val initialRead = checkNotNull(cache.beginLoginRead(fake.player))
+        assertTrue(cache.register(fake.player))
+        val initialRead = checkNotNull(cache.beginRefresh(fake.player))
 
         cache.applyRead(initialRead, Locale.GERMAN)
         assertEquals(Locale.GERMAN, cache.get(fake.id))
@@ -66,7 +68,8 @@ class PlayerLocaleCacheTest {
     fun aSupersededReadCannotChangeTheCurrentLocale() {
         val cache = PlayerLocaleCache()
         val fake = FakePlayer(UUID.randomUUID())
-        val initialRead = checkNotNull(cache.beginLoginRead(fake.player))
+        assertTrue(cache.register(fake.player))
+        val initialRead = checkNotNull(cache.beginRefresh(fake.player))
         val refresh = checkNotNull(cache.beginRefresh(fake.player))
 
         cache.applyRead(refresh, Locale.FRENCH)
@@ -74,5 +77,27 @@ class PlayerLocaleCacheTest {
 
         assertEquals(Locale.FRENCH, cache.get(fake.id))
         assertEquals(Locale.FRENCH, fake.effectiveLocale)
+    }
+
+    @Test
+    fun oldWriteCompletionCannotUnblockAReconnectedPlayersWrite() {
+        val cache = PlayerLocaleCache()
+        val previous = FakePlayer(UUID.randomUUID())
+        val current = FakePlayer(previous.id)
+        val previousWrite = checkNotNull(cache.choose(previous.player, Locale.GERMAN))
+        assertTrue(cache.register(current.player))
+        val currentWrite = checkNotNull(cache.choose(current.player, Locale.FRENCH))
+
+        cache.completeWrite(previousWrite)
+
+        assertNull(cache.beginRefresh(current.player))
+        assertEquals(Locale.FRENCH, cache.get(current.id))
+        assertEquals(Locale.FRENCH, current.effectiveLocale)
+
+        cache.completeWrite(currentWrite)
+        assertEquals(Locale.FRENCH, cache.get(current.id), "completion keeps the session choice")
+        val refresh = checkNotNull(cache.beginRefresh(current.player))
+        cache.applyRead(refresh, Locale.ENGLISH)
+        assertEquals(Locale.ENGLISH, current.effectiveLocale)
     }
 }

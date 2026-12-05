@@ -53,6 +53,8 @@ constructor(
 ) {
     private val playerPresenceService = PlayerPresenceService()
     private val playerLocaleCache = PlayerLocaleCache()
+    private val localeConnectionListener =
+        LocaleConnectionListener(playerLocaleCache, playerPresenceService)
     private val heartbeatScheduler =
         PlayerHeartbeatScheduler(this, proxy, logger, playerPresenceService)
 
@@ -100,10 +102,7 @@ constructor(
 
         // Per-player language: seed the cache on join, publish it to localized plugins (social),
         // and let the player change it with /lang.
-        proxy.eventManager.register(
-            this,
-            LocaleConnectionListener(playerLocaleCache, playerPresenceService),
-        )
+        proxy.eventManager.register(this, localeConnectionListener)
         proxy.channelRegistrar.register(LocaleConnectionListener.CHANNEL)
         ProxyServiceRegistry.register(
             PlayerLocaleQuery::class.java,
@@ -199,6 +198,7 @@ constructor(
         ProxyServiceRegistry.unregister(PlayerSessionQuery::class.java)
         ProxyServiceRegistry.unregister(PlayerSessionTransfer::class.java)
         ProxyServiceRegistry.unregister(PlayerLocaleQuery::class.java)
+        localeConnectionListener.close()
         playerLocaleCache.clear()
         heartbeatScheduler.stop()
         playerPresenceService.close()

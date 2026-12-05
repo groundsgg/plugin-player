@@ -1,15 +1,28 @@
 package gg.grounds.locale
 
 import com.mojang.brigadier.CommandDispatcher
+import com.sun.net.httpserver.HttpServer
 import com.velocitypowered.api.command.CommandSource
+import com.velocitypowered.api.event.Continuation
+import com.velocitypowered.api.event.connection.PluginMessageEvent
 import com.velocitypowered.api.proxy.Player
+import com.velocitypowered.api.proxy.ServerConnection
 import gg.grounds.i18n.LocaleResolver
 import gg.grounds.i18n.Translations
 import gg.grounds.locale.commands.LangCommand
+import gg.grounds.locale.listener.LocaleConnectionListener
 import gg.grounds.presence.PlayerPresenceService
 import java.lang.reflect.Proxy
+import java.net.InetSocketAddress
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -22,6 +35,7 @@ class LangCommandTest {
     private var locale = Locale.ENGLISH
     private val received = mutableListOf<String>()
     private val cache = PlayerLocaleCache()
+    private val presence = PlayerPresenceService()
     private val player =
         Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) {
             _,
@@ -44,21 +58,21 @@ class LangCommandTest {
                 else -> throw UnsupportedOperationException(method.name)
             }
         } as Player
-    private val dispatcher =
+    private val dispatcher = dispatcher()
+
+    private fun dispatcher(executor: Executor? = null): CommandDispatcher<CommandSource> =
         CommandDispatcher<CommandSource>().apply {
-            root.addChild(
-                LangCommand.create(
-                        cache,
-                        PlayerPresenceService(),
-                        NOPLogger.NOP_LOGGER,
-                        Translations.forBundle(
-                            "gg.grounds.player.messages",
-                            javaClass.classLoader,
-                            localeResolver = LocaleResolver { locale },
-                        ),
-                    )
-                    .node
-            )
+            val messages =
+                Translations.forBundle(
+                    "gg.grounds.player.messages",
+                    javaClass.classLoader,
+                    localeResolver = LocaleResolver { locale },
+                )
+            val command =
+                if (executor == null)
+                    LangCommand.create(cache, presence, NOPLogger.NOP_LOGGER, messages)
+                else LangCommand.create(cache, presence, NOPLogger.NOP_LOGGER, messages, executor)
+            root.addChild(command.node)
         }
 
     @Test
@@ -77,5 +91,96 @@ class LangCommandTest {
         dispatcher.execute("lang xx", player)
         assertTrue(received.last().contains("English (/lang en)"))
         assertEquals(null, cache.get(id))
+    }
+
+    @Test
+    fun backendRefreshDuringManualWriteKeepsTheNewChoice() {
+        val putStarted = CountDownLatch(1)
+        val completePut = CountDownLatch(1)
+        val stored = AtomicReference("de")
+        Executors.newVirtualThreadPerTaskExecutor().use { workers ->
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            server.executor = workers
+            server.createContext("/v1/players/$id/locale") { exchange ->
+                exchange.use {
+                    if (exchange.requestMethod == "PUT") {
+                        putStarted.countDown()
+                        check(completePut.await(5, TimeUnit.SECONDS))
+                        stored.set("fr")
+                        exchange.sendResponseHeaders(204, -1)
+                    } else {
+                        val response = """{"locale":"${stored.get()}"}""".toByteArray()
+                        exchange.sendResponseHeaders(200, response.size.toLong())
+                        exchange.responseBody.use { it.write(response) }
+                    }
+                }
+            }
+            server.start()
+            try {
+                presence.configure("http://127.0.0.1:${server.address.port}")
+                Executors.newSingleThreadExecutor().use { writer ->
+                    LocaleConnectionListener(cache, presence).use { listener ->
+                        cache.completeWrite(checkNotNull(cache.choose(player, Locale.GERMAN)))
+                        dispatcher(writer).execute("lang fr", player)
+                        try {
+                            assertTrue(putStarted.await(5, TimeUnit.SECONDS))
+                            assertEquals(Locale.FRENCH, locale)
+                            refreshFromBackend(listener)
+                            assertEquals(Locale.FRENCH, cache.get(id))
+                            assertEquals(Locale.FRENCH, locale)
+                        } finally {
+                            completePut.countDown()
+                        }
+
+                        writer.submit {}.get(5, TimeUnit.SECONDS)
+                        assertEquals("fr", stored.get())
+                        stored.set("en")
+                        refreshFromBackend(listener)
+                        assertEquals(Locale.ENGLISH, cache.get(id))
+                        assertEquals(Locale.ENGLISH, locale)
+                    }
+                }
+            } finally {
+                completePut.countDown()
+                presence.close()
+                server.stop(0)
+            }
+        }
+    }
+
+    @Test
+    fun rejectedPersistenceKeepsTheSessionChoiceAndAllowsLaterRefresh() {
+        dispatcher(Executor { throw RejectedExecutionException() }).execute("lang fr", player)
+
+        assertEquals(Locale.FRENCH, cache.get(id))
+        assertEquals(Locale.FRENCH, locale)
+        checkNotNull(cache.beginRefresh(player))
+    }
+
+    private fun refreshFromBackend(listener: LocaleConnectionListener) {
+        val backend =
+            Proxy.newProxyInstance(
+                ServerConnection::class.java.classLoader,
+                arrayOf(ServerConnection::class.java),
+            ) { _, method, _ ->
+                check(method.name == "getPlayer")
+                player
+            } as ServerConnection
+        val message =
+            PluginMessageEvent(backend, player, LocaleConnectionListener.CHANNEL, byteArrayOf())
+        val task = listener.onPluginMessage(message) ?: return
+        val refreshed = CompletableFuture<Unit>()
+        task.execute(
+            object : Continuation {
+                override fun resume() {
+                    refreshed.complete(Unit)
+                }
+
+                override fun resumeWithException(exception: Throwable) {
+                    refreshed.completeExceptionally(exception)
+                }
+            }
+        )
+        refreshed.get(5, TimeUnit.SECONDS)
     }
 }
