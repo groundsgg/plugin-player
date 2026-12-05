@@ -409,12 +409,18 @@ class HttpPlayerPresenceClient(
         return ProxyPlayerCounts(proxies, json.get("total")?.asInt() ?: 0)
     }
 
-    /** The player's stored language tag, or null when they have chosen none. */
-    fun getLocale(playerId: UUID): String? =
-        readJson("/v1/players/$playerId/locale")
-            ?.get("locale")
-            ?.asString()
-            ?.takeIf(String::isNotEmpty)
+    /** The stored language tag, or null if unset or unavailable. */
+    fun getLocale(playerId: UUID): String? = readLocale(playerId)?.tag
+
+    /** The confirmed locale preference, or null if the lookup could not confirm one. */
+    fun readLocale(playerId: UUID): StoredPlayerLocale? {
+        val locale = readJson("/v1/players/$playerId/locale")?.get("locale") ?: return null
+        return when {
+            locale.isNull -> StoredPlayerLocale(null)
+            locale.isString -> StoredPlayerLocale(locale.stringValue().takeIf(String::isNotEmpty))
+            else -> null
+        }
+    }
 
     /** Stores, or with a blank tag clears, the player's language. */
     fun setLocale(playerId: UUID, locale: String): Boolean {

@@ -130,7 +130,7 @@ class LocaleConnectionListenerTest {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val gets = AtomicInteger()
-        val deadlines = LinkedBlockingQueue<CompletableFuture<String?>>()
+        val deadlines = LinkedBlockingQueue<CompletableFuture<*>>()
         withLocaleListener(
             locale = {
                 if (gets.incrementAndGet() == 1) {
@@ -214,6 +214,20 @@ class LocaleConnectionListenerTest {
         }
     }
 
+    @Test
+    fun confirmedEmptyBackendPreferenceRestoresTheClientLocale() {
+        val connection = TestPlayer(UUID.randomUUID())
+        withLocaleListener({ null }) { cache, listener ->
+            cache.completeWrite(checkNotNull(cache.choose(connection.player, Locale.FRENCH)))
+            assertEquals(Locale.FRENCH, connection.effectiveLocale)
+
+            runEventTask(checkNotNull(listener.onPluginMessage(backendRefresh(connection.player))))
+
+            assertNull(cache.get(connection.player.uniqueId))
+            assertNull(connection.effectiveLocale)
+        }
+    }
+
     private fun backendRefresh(player: Player): PluginMessageEvent {
         val backend =
             Proxy.newProxyInstance(
@@ -259,10 +273,10 @@ class LocaleConnectionListenerTest {
     }
 
     private fun withLocaleListener(
-        locale: () -> String,
+        locale: () -> String?,
         activeReads: Int = 4,
         pendingReads: Int = 128,
-        armTimeout: (CompletableFuture<String?>, Long) -> Unit = { result, remaining ->
+        armTimeout: (CompletableFuture<*>, Long) -> Unit = { result, remaining ->
             result.orTimeout(remaining, TimeUnit.NANOSECONDS)
         },
         test: (PlayerLocaleCache, LocaleConnectionListener) -> Unit,
@@ -273,7 +287,10 @@ class LocaleConnectionListenerTest {
             server.createContext("/") { exchange ->
                 exchange.use {
                     check(exchange.requestURI.path.endsWith("/locale"))
-                    val response = """{"locale":"${locale()}"}""".toByteArray()
+                    val tag = locale()
+                    val response =
+                        (if (tag == null) """{"locale":null}""" else """{"locale":"$tag"}""")
+                            .toByteArray()
                     exchange.sendResponseHeaders(200, response.size.toLong())
                     exchange.responseBody.use { body -> body.write(response) }
                 }

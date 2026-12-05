@@ -35,9 +35,8 @@ import org.slf4j.helpers.NOPLogger
 
 class LangCommandTest {
     private val id = UUID.randomUUID()
-    private var locale = Locale.ENGLISH
+    private var locale: Locale? = Locale.ENGLISH
     private var active = true
-    private val englishApplied = CountDownLatch(1)
     private val received = mutableListOf<String>()
     private val cache = PlayerLocaleCache()
     private val presence = PlayerPresenceService()
@@ -50,8 +49,7 @@ class LangCommandTest {
                 "getUniqueId" -> id
                 "isActive" -> active
                 "setEffectiveLocale" -> {
-                    locale = args[0] as Locale
-                    if (locale == Locale.ENGLISH) englishApplied.countDown()
+                    locale = args[0] as Locale?
                     null
                 }
                 "getEffectiveLocale" -> locale
@@ -75,7 +73,7 @@ class LangCommandTest {
                 Translations.forBundle(
                     "gg.grounds.player.messages",
                     javaClass.classLoader,
-                    localeResolver = LocaleResolver { locale },
+                    localeResolver = LocaleResolver { locale ?: Locale.ENGLISH },
                 )
             val command =
                 LangCommand.create(
@@ -109,25 +107,44 @@ class LangCommandTest {
 
     @Test
     fun aSingleCommittedBackendRefreshDuringTheManualPutIsReconciled() {
+        reconcileDeferredBackendRefresh(
+            expected = Locale.ENGLISH,
+            status = 200,
+            body = """{"locale":"en"}""",
+        )
+    }
+
+    @Test
+    fun unavailableReconciliationAfterSuccessfulPutKeepsTheManualChoice() {
+        reconcileDeferredBackendRefresh(expected = Locale.FRENCH, status = 503, body = "")
+    }
+
+    private fun reconcileDeferredBackendRefresh(expected: Locale, status: Int, body: String) {
         val putStarted = CountDownLatch(1)
         val completePut = CountDownLatch(1)
-        val stored = AtomicReference("de")
+        val stored = AtomicReference(200 to """{"locale":"de"}""")
         val reads = AtomicInteger()
+        val reconciliation = AtomicReference<CompletableFuture<Unit>?>()
         Executors.newVirtualThreadPerTaskExecutor().use { workers ->
             val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
             server.executor = workers
             server.createContext("/v1/players/$id/locale") { exchange ->
                 exchange.use {
                     if (exchange.requestMethod == "PUT") {
-                        stored.set("fr")
+                        stored.set(200 to """{"locale":"fr"}""")
                         putStarted.countDown()
                         check(completePut.await(5, TimeUnit.SECONDS))
                         exchange.sendResponseHeaders(204, -1)
                     } else {
                         reads.incrementAndGet()
-                        val response = """{"locale":"${stored.get()}"}""".toByteArray()
-                        exchange.sendResponseHeaders(200, response.size.toLong())
-                        exchange.responseBody.use { it.write(response) }
+                        val (readStatus, readBody) = stored.get()
+                        val response = readBody.toByteArray()
+                        if (response.isEmpty()) {
+                            exchange.sendResponseHeaders(readStatus, -1)
+                        } else {
+                            exchange.sendResponseHeaders(readStatus, response.size.toLong())
+                            exchange.responseBody.use { it.write(response) }
+                        }
                     }
                 }
             }
@@ -137,12 +154,12 @@ class LangCommandTest {
                 Executors.newSingleThreadExecutor().use { writer ->
                     LocaleConnectionListener(cache, presence).use { listener ->
                         cache.completeWrite(checkNotNull(cache.choose(player, Locale.GERMAN)))
-                        dispatcher(writer) { listener.refreshAfterWrite(it) }
+                        dispatcher(writer) { reconciliation.set(listener.refreshAfterWrite(it)) }
                             .execute("lang fr", player)
                         try {
                             assertTrue(putStarted.await(5, TimeUnit.SECONDS))
                             assertEquals(Locale.FRENCH, locale)
-                            stored.set("en")
+                            stored.set(status to body)
                             refreshFromBackend(listener)
                             assertEquals(0, reads.get())
                             assertEquals(Locale.FRENCH, cache.get(id))
@@ -152,11 +169,9 @@ class LangCommandTest {
                         }
 
                         writer.submit {}.get(5, TimeUnit.SECONDS)
-                        assertTrue(
-                            englishApplied.await(2, TimeUnit.SECONDS),
-                            "the only backend notification must be reconciled",
-                        )
-                        assertEquals(Locale.ENGLISH, locale)
+                        checkNotNull(reconciliation.get()).get(5, TimeUnit.SECONDS)
+                        assertEquals(expected, cache.get(id))
+                        assertEquals(expected, locale)
                         assertEquals(1, reads.get())
                     }
                 }

@@ -10,6 +10,7 @@ import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier
 import gg.grounds.locale.PlayerLocaleCache
 import gg.grounds.locale.SupportedLanguages
+import gg.grounds.player.presence.StoredPlayerLocale
 import gg.grounds.presence.PlayerPresenceService
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
@@ -31,7 +32,7 @@ class LocaleConnectionListener(
     activeReads: Int = 4,
     pendingReads: Int = 128,
     readBudgetMillis: Long = 2_000,
-    private val armTimeout: (CompletableFuture<String?>, Long) -> Unit = { result, remaining ->
+    private val armTimeout: (CompletableFuture<*>, Long) -> Unit = { result, remaining ->
         result.orTimeout(remaining, TimeUnit.NANOSECONDS)
     },
 ) : AutoCloseable {
@@ -80,10 +81,10 @@ class LocaleConnectionListener(
                         readerAvailable = workers.queue.remainingCapacity() > 0,
                         deferWhileWriting = backendRefresh,
                     ) ?: return null
-                val result = CompletableFuture<String?>()
+                val result = CompletableFuture<StoredPlayerLocale?>()
                 val work = Runnable {
                     if (!result.isDone && hasTimeRemaining(start) && cache.isPending(read)) {
-                        result.complete(presence.getLocale(player.uniqueId))
+                        result.complete(presence.readLocale(player.uniqueId))
                     } else {
                         result.complete(null)
                     }
@@ -93,14 +94,15 @@ class LocaleConnectionListener(
             }
         val remaining = (readBudgetNanos - (System.nanoTime() - start)).coerceAtLeast(0)
         val completed =
-            result.handle { tag, failure ->
+            result.handle { locale, failure ->
                 if (
                     failure == null &&
+                        locale != null &&
                         !workers.isShutdown &&
                         hasTimeRemaining(start) &&
-                        (tag != null || backendRefresh)
+                        (locale.tag != null || backendRefresh)
                 ) {
-                    cache.applyRead(read, tag?.let(SupportedLanguages::parse))
+                    cache.applyRead(read, locale.tag?.let(SupportedLanguages::parse))
                 } else {
                     cache.discardRead(read)
                 }

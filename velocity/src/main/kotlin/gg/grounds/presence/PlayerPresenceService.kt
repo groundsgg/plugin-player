@@ -10,6 +10,7 @@ import gg.grounds.player.presence.PlayerSessionInfo
 import gg.grounds.player.presence.ProxyPlayerCounts
 import gg.grounds.player.presence.ServerPlayerCounts
 import gg.grounds.player.presence.SessionHandoff
+import gg.grounds.player.presence.StoredPlayerLocale
 import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -201,8 +202,12 @@ class PlayerPresenceService : AutoCloseable {
     fun updateServer(playerId: UUID, serverName: String): Boolean =
         withClient(false) { it.updateServer(playerId, serverName) }
 
-    /** The player's stored language tag, or null when none is set. */
-    fun getLocale(playerId: UUID): String? = withClient(null) { it.getLocale(playerId) }
+    /** The player's stored language tag, or null if unset or unavailable. */
+    fun getLocale(playerId: UUID): String? = readLocale(playerId)?.tag
+
+    /** The confirmed locale preference, or null if the lookup could not confirm one. */
+    internal fun readLocale(playerId: UUID): StoredPlayerLocale? =
+        withClient(null) { it.readLocale(playerId) }
 
     /** Persists, or with a blank tag clears, the player's language. */
     fun setLocale(playerId: UUID, locale: String): Boolean =
