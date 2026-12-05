@@ -142,7 +142,7 @@ class GroundsSettingsModule : GroundsModule {
         node.addListener(PlayerDisconnectEvent::class.java) {
             sidebar.disconnect(it.player)
             languages.disconnect(it.player)
-            menu.forget(it.player.uuid)
+            menu.forget(it.player)
         }
         node.addListener(PlayerSettingsChangeEvent::class.java) { event ->
             val player = event.player
@@ -201,6 +201,13 @@ class GroundsSettingsModule : GroundsModule {
 
 internal object MinestomSettings : SettingsPlatform<Player> {
     override fun id(player: Player): UUID = player.uuid
+
+    override fun isCurrent(player: Player): Boolean =
+        MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(player.uuid) === player
+
+    override fun dispatch(player: Player, action: () -> Unit) {
+        player.scheduleNextTick { action() }
+    }
 
     override fun show(player: Player, dialog: SettingsDialog) = player.showDialog(dialog(dialog))
 
