@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher
 import com.sun.net.httpserver.HttpServer
 import com.velocitypowered.api.command.CommandSource
 import com.velocitypowered.api.event.Continuation
+import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.connection.PluginMessageEvent
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ServerConnection
@@ -22,10 +23,12 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.slf4j.helpers.NOPLogger
@@ -33,6 +36,8 @@ import org.slf4j.helpers.NOPLogger
 class LangCommandTest {
     private val id = UUID.randomUUID()
     private var locale = Locale.ENGLISH
+    private var active = true
+    private val englishApplied = CountDownLatch(1)
     private val received = mutableListOf<String>()
     private val cache = PlayerLocaleCache()
     private val presence = PlayerPresenceService()
@@ -43,9 +48,10 @@ class LangCommandTest {
             args ->
             when (method.name) {
                 "getUniqueId" -> id
-                "isActive" -> true
+                "isActive" -> active
                 "setEffectiveLocale" -> {
                     locale = args[0] as Locale
+                    if (locale == Locale.ENGLISH) englishApplied.countDown()
                     null
                 }
                 "getEffectiveLocale" -> locale
@@ -60,7 +66,10 @@ class LangCommandTest {
         } as Player
     private val dispatcher = dispatcher()
 
-    private fun dispatcher(executor: Executor? = null): CommandDispatcher<CommandSource> =
+    private fun dispatcher(
+        executor: Executor = Executor { it.run() },
+        reconcileLocale: (Player) -> Unit = {},
+    ): CommandDispatcher<CommandSource> =
         CommandDispatcher<CommandSource>().apply {
             val messages =
                 Translations.forBundle(
@@ -69,9 +78,14 @@ class LangCommandTest {
                     localeResolver = LocaleResolver { locale },
                 )
             val command =
-                if (executor == null)
-                    LangCommand.create(cache, presence, NOPLogger.NOP_LOGGER, messages)
-                else LangCommand.create(cache, presence, NOPLogger.NOP_LOGGER, messages, executor)
+                LangCommand.create(
+                    cache,
+                    presence,
+                    NOPLogger.NOP_LOGGER,
+                    messages,
+                    executor,
+                    reconcileLocale,
+                )
             root.addChild(command.node)
         }
 
@@ -94,21 +108,23 @@ class LangCommandTest {
     }
 
     @Test
-    fun backendRefreshDuringManualWriteKeepsTheNewChoice() {
+    fun aSingleCommittedBackendRefreshDuringTheManualPutIsReconciled() {
         val putStarted = CountDownLatch(1)
         val completePut = CountDownLatch(1)
         val stored = AtomicReference("de")
+        val reads = AtomicInteger()
         Executors.newVirtualThreadPerTaskExecutor().use { workers ->
             val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
             server.executor = workers
             server.createContext("/v1/players/$id/locale") { exchange ->
                 exchange.use {
                     if (exchange.requestMethod == "PUT") {
+                        stored.set("fr")
                         putStarted.countDown()
                         check(completePut.await(5, TimeUnit.SECONDS))
-                        stored.set("fr")
                         exchange.sendResponseHeaders(204, -1)
                     } else {
+                        reads.incrementAndGet()
                         val response = """{"locale":"${stored.get()}"}""".toByteArray()
                         exchange.sendResponseHeaders(200, response.size.toLong())
                         exchange.responseBody.use { it.write(response) }
@@ -121,11 +137,14 @@ class LangCommandTest {
                 Executors.newSingleThreadExecutor().use { writer ->
                     LocaleConnectionListener(cache, presence).use { listener ->
                         cache.completeWrite(checkNotNull(cache.choose(player, Locale.GERMAN)))
-                        dispatcher(writer).execute("lang fr", player)
+                        dispatcher(writer) { listener.refreshAfterWrite(it) }
+                            .execute("lang fr", player)
                         try {
                             assertTrue(putStarted.await(5, TimeUnit.SECONDS))
                             assertEquals(Locale.FRENCH, locale)
+                            stored.set("en")
                             refreshFromBackend(listener)
+                            assertEquals(0, reads.get())
                             assertEquals(Locale.FRENCH, cache.get(id))
                             assertEquals(Locale.FRENCH, locale)
                         } finally {
@@ -133,11 +152,12 @@ class LangCommandTest {
                         }
 
                         writer.submit {}.get(5, TimeUnit.SECONDS)
-                        assertEquals("fr", stored.get())
-                        stored.set("en")
-                        refreshFromBackend(listener)
-                        assertEquals(Locale.ENGLISH, cache.get(id))
+                        assertTrue(
+                            englishApplied.await(2, TimeUnit.SECONDS),
+                            "the only backend notification must be reconciled",
+                        )
                         assertEquals(Locale.ENGLISH, locale)
+                        assertEquals(1, reads.get())
                     }
                 }
             } finally {
@@ -145,6 +165,41 @@ class LangCommandTest {
                 presence.close()
                 server.stop(0)
             }
+        }
+    }
+
+    @Test
+    fun acceptedQueuedWritePersistsAfterAnOrdinaryDisconnect() {
+        val queuedWrite = AtomicReference<Runnable>()
+        val putBody = AtomicReference<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/players/$id/locale") { exchange ->
+            exchange.use {
+                check(exchange.requestMethod == "PUT")
+                putBody.set(exchange.requestBody.readAllBytes().decodeToString())
+                exchange.sendResponseHeaders(204, -1)
+            }
+        }
+        server.start()
+        try {
+            presence.configure("http://127.0.0.1:${server.address.port}")
+            LocaleConnectionListener(cache, presence).use { listener ->
+                dispatcher(Executor(queuedWrite::set)).execute("lang fr", player)
+                assertEquals(Locale.FRENCH, cache.get(id))
+
+                active = false
+                listener.onDisconnect(
+                    DisconnectEvent(player, DisconnectEvent.LoginStatus.SUCCESSFUL_LOGIN)
+                )
+                assertNull(cache.get(id))
+                checkNotNull(queuedWrite.get()).run()
+
+                assertEquals("""{"locale":"fr"}""", putBody.get())
+                assertNull(cache.get(id))
+            }
+        } finally {
+            presence.close()
+            server.stop(0)
         }
     }
 

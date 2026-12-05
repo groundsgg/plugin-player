@@ -171,6 +171,49 @@ class LocaleConnectionListenerTest {
         }
     }
 
+    @Test
+    fun deferredBackendNotificationsCoalesceIntoOneRead() {
+        val connection = TestPlayer(UUID.randomUUID())
+        val reads = AtomicInteger()
+        withLocaleListener({
+            reads.incrementAndGet()
+            "en"
+        }) { cache, listener ->
+            val write = checkNotNull(cache.choose(connection.player, Locale.FRENCH))
+            repeat(3) { assertNull(listener.onPluginMessage(backendRefresh(connection.player))) }
+            assertEquals(0, reads.get())
+
+            val owner = checkNotNull(cache.completeWrite(write, persisted = true))
+            checkNotNull(listener.refreshAfterWrite(owner)).get(5, TimeUnit.SECONDS)
+
+            assertEquals(1, reads.get())
+            assertEquals(Locale.ENGLISH, connection.effectiveLocale)
+            assertNull(cache.completeWrite(write, persisted = true))
+        }
+    }
+
+    @Test
+    fun failedWriteKeepsTheManualChoiceWithoutReplayingDeferredRefresh() {
+        val connection = TestPlayer(UUID.randomUUID())
+        val reads = AtomicInteger()
+        withLocaleListener({
+            reads.incrementAndGet()
+            "de"
+        }) { cache, listener ->
+            val write = checkNotNull(cache.choose(connection.player, Locale.FRENCH))
+            assertNull(listener.onPluginMessage(backendRefresh(connection.player)))
+
+            assertNull(cache.completeWrite(write, persisted = false))
+            assertEquals(0, reads.get())
+            assertEquals(Locale.FRENCH, cache.get(connection.player.uniqueId))
+            assertEquals(Locale.FRENCH, connection.effectiveLocale)
+
+            runEventTask(checkNotNull(listener.onPluginMessage(backendRefresh(connection.player))))
+            assertEquals(1, reads.get())
+            assertEquals(Locale.GERMAN, connection.effectiveLocale)
+        }
+    }
+
     private fun backendRefresh(player: Player): PluginMessageEvent {
         val backend =
             Proxy.newProxyInstance(

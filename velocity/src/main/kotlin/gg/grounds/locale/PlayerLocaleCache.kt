@@ -14,15 +14,16 @@ class PlayerLocaleCache {
     private val cache = ConcurrentHashMap<UUID, Entry>()
 
     private data class Entry(
-        val player: Player,
+        val player: Player? = null,
         val locale: Locale? = null,
         val pendingRead: Read? = null,
         val pendingWrite: Write? = null,
+        val refreshAfterWrite: Boolean = false,
     )
 
     internal class Read(val player: Player)
 
-    internal class Write(val player: Player)
+    internal class Write(val playerId: UUID)
 
     fun get(playerId: UUID): Locale? = cache[playerId]?.locale
 
@@ -35,14 +36,20 @@ class PlayerLocaleCache {
         return entry === connection
     }
 
-    internal fun beginRefresh(player: Player): Read? {
+    internal fun beginRefresh(
+        player: Player,
+        readerAvailable: Boolean = true,
+        deferWhileWriting: Boolean = false,
+    ): Read? {
         val read = Read(player)
         val entry =
             cache.computeIfPresent(player.uniqueId) { _, current ->
-                if (current.player === player && player.isActive && current.pendingWrite == null) {
-                    current.copy(pendingRead = read)
-                } else {
-                    current
+                when {
+                    current.player !== player || !player.isActive -> current
+                    current.pendingWrite != null ->
+                        if (deferWhileWriting) current.copy(refreshAfterWrite = true) else current
+                    readerAvailable -> current.copy(pendingRead = read)
+                    else -> current
                 }
             }
         return read.takeIf { entry?.pendingRead === it }
@@ -76,12 +83,17 @@ class PlayerLocaleCache {
      * the preference write is pending.
      */
     internal fun choose(player: Player, locale: Locale): Write? {
-        val write = Write(player)
+        val write = Write(player.uniqueId)
         val entry =
             cache.compute(player.uniqueId) { _, current ->
-                if (player.isActive && (current == null || current.player === player)) {
+                if (player.isActive && (current?.player == null || current.player === player)) {
                     player.effectiveLocale = locale
-                    Entry(player, locale, pendingWrite = write)
+                    Entry(
+                        player,
+                        locale,
+                        pendingWrite = write,
+                        refreshAfterWrite = current?.refreshAfterWrite == true,
+                    )
                 } else {
                     current
                 }
@@ -89,18 +101,27 @@ class PlayerLocaleCache {
         return write.takeIf { entry?.pendingWrite === it }
     }
 
-    internal fun isPending(write: Write): Boolean =
-        cache[write.player.uniqueId]?.pendingWrite === write
+    internal fun isPending(write: Write): Boolean = cache[write.playerId]?.pendingWrite === write
 
-    internal fun completeWrite(write: Write) {
-        cache.computeIfPresent(write.player.uniqueId) { _, current ->
-            if (current.pendingWrite === write) current.copy(pendingWrite = null) else current
+    internal fun completeWrite(write: Write, persisted: Boolean = false): Player? {
+        var refresh: Player? = null
+        cache.computeIfPresent(write.playerId) { _, current ->
+            when {
+                current.pendingWrite !== write -> current
+                current.player == null -> null
+                else -> {
+                    if (persisted && current.refreshAfterWrite) refresh = current.player
+                    current.copy(pendingWrite = null, refreshAfterWrite = false)
+                }
+            }
         }
+        return refresh
     }
 
     internal fun remove(player: Player) {
         cache.computeIfPresent(player.uniqueId) { _, current ->
-            if (current.player === player) null else current
+            if (current.player !== player) current
+            else current.pendingWrite?.let { Entry(pendingWrite = it) }
         }
     }
 

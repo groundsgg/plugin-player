@@ -47,15 +47,18 @@ class LocaleConnectionListener(
         )
 
     @Subscribe
-    fun onPostLogin(event: PostLoginEvent): EventTask? =
-        if (cache.register(event.player)) readStored(event.player, resetOnMissing = false) else null
+    fun onPostLogin(event: PostLoginEvent): EventTask? {
+        val player = event.player
+        if (!cache.register(player)) return null
+        return readStored(player, backendRefresh = false)?.let(EventTask::resumeWhenComplete)
+    }
 
     @Subscribe
     fun onPluginMessage(event: PluginMessageEvent): EventTask? {
         if (event.identifier != CHANNEL) return null
         event.result = PluginMessageEvent.ForwardResult.handled()
         val player = (event.source as? ServerConnection)?.player ?: return null
-        return readStored(player, resetOnMissing = true)
+        return readStored(player, backendRefresh = true)?.let(EventTask::resumeWhenComplete)
     }
 
     @Subscribe
@@ -63,12 +66,20 @@ class LocaleConnectionListener(
         cache.remove(event.player)
     }
 
-    private fun readStored(player: Player, resetOnMissing: Boolean): EventTask? {
+    internal fun refreshAfterWrite(player: Player): CompletableFuture<Unit>? =
+        readStored(player, backendRefresh = true)
+
+    private fun readStored(player: Player, backendRefresh: Boolean): CompletableFuture<Unit>? {
         val start = System.nanoTime()
         val (read, result, work) =
             synchronized(workers) {
-                if (workers.isShutdown || workers.queue.remainingCapacity() == 0) return null
-                val read = cache.beginRefresh(player) ?: return null
+                if (workers.isShutdown) return null
+                val read =
+                    cache.beginRefresh(
+                        player,
+                        readerAvailable = workers.queue.remainingCapacity() > 0,
+                        deferWhileWriting = backendRefresh,
+                    ) ?: return null
                 val result = CompletableFuture<String?>()
                 val work = Runnable {
                     if (!result.isDone && hasTimeRemaining(start) && cache.isPending(read)) {
@@ -87,7 +98,7 @@ class LocaleConnectionListener(
                     failure == null &&
                         !workers.isShutdown &&
                         hasTimeRemaining(start) &&
-                        (tag != null || resetOnMissing)
+                        (tag != null || backendRefresh)
                 ) {
                     cache.applyRead(read, tag?.let(SupportedLanguages::parse))
                 } else {
@@ -97,7 +108,7 @@ class LocaleConnectionListener(
                 Unit
             }
         armTimeout(result, remaining)
-        return EventTask.resumeWhenComplete(completed)
+        return completed
     }
 
     private fun hasTimeRemaining(start: Long): Boolean = System.nanoTime() - start < readBudgetNanos

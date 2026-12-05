@@ -32,6 +32,9 @@ import gg.grounds.region.PreferredRegionListener
 import gg.grounds.region.PreferredRegionPolicy
 import gg.grounds.region.RegionCatalog
 import java.nio.file.Path
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import org.slf4j.Logger
 
 @Plugin(
@@ -55,6 +58,15 @@ constructor(
     private val playerLocaleCache = PlayerLocaleCache()
     private val localeConnectionListener =
         LocaleConnectionListener(playerLocaleCache, playerPresenceService)
+    private val localeWriteExecutor =
+        ThreadPoolExecutor(
+            1,
+            1,
+            0,
+            TimeUnit.SECONDS,
+            ArrayBlockingQueue(128),
+            Thread.ofPlatform().daemon().name("grounds-player-locale-write").factory(),
+        )
     private val heartbeatScheduler =
         PlayerHeartbeatScheduler(this, proxy, logger, playerPresenceService)
 
@@ -109,7 +121,15 @@ constructor(
             PlayerLocaleQueryImpl(playerLocaleCache),
         )
         proxy.commandManager.register(
-            LangCommand.create(playerLocaleCache, playerPresenceService, logger, translations)
+            LangCommand.create(
+                playerLocaleCache,
+                playerPresenceService,
+                logger,
+                translations,
+                localeWriteExecutor,
+            ) {
+                localeConnectionListener.refreshAfterWrite(it)
+            }
         )
 
         registerLinkCommands(translations)
@@ -198,6 +218,7 @@ constructor(
         ProxyServiceRegistry.unregister(PlayerSessionQuery::class.java)
         ProxyServiceRegistry.unregister(PlayerSessionTransfer::class.java)
         ProxyServiceRegistry.unregister(PlayerLocaleQuery::class.java)
+        localeWriteExecutor.shutdown()
         localeConnectionListener.close()
         playerLocaleCache.clear()
         heartbeatScheduler.stop()

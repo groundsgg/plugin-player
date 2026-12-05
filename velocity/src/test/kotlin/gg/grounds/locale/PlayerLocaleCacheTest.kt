@@ -5,6 +5,7 @@ import java.lang.reflect.Proxy
 import java.util.Locale
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -99,5 +100,27 @@ class PlayerLocaleCacheTest {
         val refresh = checkNotNull(cache.beginRefresh(current.player))
         cache.applyRead(refresh, Locale.ENGLISH)
         assertEquals(Locale.ENGLISH, current.effectiveLocale)
+    }
+
+    @Test
+    fun disconnectKeepsOnlyTheAcceptedWriteUntilCompletionOrReplacement() {
+        val cache = PlayerLocaleCache()
+        val previous = FakePlayer(UUID.randomUUID())
+        val detached = checkNotNull(cache.choose(previous.player, Locale.FRENCH))
+
+        cache.remove(previous.player)
+        assertNull(cache.get(previous.id))
+        assertTrue(cache.isPending(detached))
+
+        val replacement = FakePlayer(previous.id)
+        assertTrue(cache.register(replacement.player))
+        assertFalse(cache.isPending(detached))
+
+        val last = checkNotNull(cache.choose(replacement.player, Locale.ENGLISH))
+        cache.remove(replacement.player)
+        assertTrue(cache.isPending(last))
+        cache.completeWrite(last)
+        assertFalse(cache.isPending(last))
+        assertNull(cache.get(replacement.id))
     }
 }
