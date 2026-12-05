@@ -396,14 +396,17 @@ class SettingsMenuTest {
         val onOwner = LinkedBlockingQueue<Boolean>()
         withMenu(
             voice = { platform ->
-                object : VoiceSettings {
+                object : ConnectionVoiceSettings {
                     override fun status(player: UUID): VoiceStatus {
                         onOwner.add(platform.inOwner.get())
                         return VoiceStatus(true, null)
                     }
 
-                    override fun preferencesChanged(player: UUID, preferences: VoicePreferences) {
-                        onOwner.add(platform.inOwner.get())
+                    override fun preferencesChanged(
+                        connection: Audience,
+                        preferences: VoicePreferences,
+                    ) {
+                        onOwner.add(platform.inOwner.get() || connection !== player)
                     }
                 }
             }
@@ -424,10 +427,13 @@ class SettingsMenuTest {
         val callbacks = LinkedBlockingQueue<VoicePreferences>()
         withMenu(
             voice = {
-                object : VoiceSettings {
+                object : ConnectionVoiceSettings {
                     override fun status(player: UUID) = VoiceStatus(true, null)
 
-                    override fun preferencesChanged(player: UUID, preferences: VoicePreferences) {
+                    override fun preferencesChanged(
+                        connection: Audience,
+                        preferences: VoicePreferences,
+                    ) {
                         callbacks.add(preferences)
                     }
                 }
@@ -451,6 +457,86 @@ class SettingsMenuTest {
             assertEquals(replacement, owner)
             assertEquals("Off - click to turn on", voiceIndicator(dialog, "Party voice"))
             assertTrue(callbacks.isEmpty())
+        }
+    }
+
+    @Test
+    fun `replacement after entering voice application cannot receive an old setting`() {
+        val old = TestPlayer()
+        val replacement = TestPlayer(old.id)
+        val entered = CompletableFuture<Unit>()
+        val release = CompletableFuture<Unit>()
+        val applied = LinkedBlockingQueue<TestPlayer>()
+        withMenu(
+            voice = { platform ->
+                object : ConnectionVoiceSettings {
+                    override fun status(player: UUID) = VoiceStatus(true, null)
+
+                    override fun preferencesChanged(player: UUID, preferences: VoicePreferences) =
+                        applyVoice(player, null)
+
+                    override fun preferencesChanged(
+                        connection: Audience,
+                        preferences: VoicePreferences,
+                    ) = applyVoice((connection as TestPlayer).id, connection)
+
+                    private fun applyVoice(player: UUID, owner: TestPlayer?) {
+                        entered.complete(Unit)
+                        release.get(5, TimeUnit.SECONDS)
+                        platform.connections.computeIfPresent(player) { _, current ->
+                            if (owner == null || owner === current) applied.add(current)
+                            current
+                        }
+                    }
+                }
+            }
+        ) { menu, platform, _ ->
+            platform.connections[old.id] = old
+            try {
+                menu.open(old, SettingsMenu.Tab.CHAT)
+                menu.onClick(old, voiceClick(platform.shown.takeNext().second, "Party voice"))
+                platform.shown.takeNext()
+                entered.get(5, TimeUnit.SECONDS)
+                platform.connections[old.id] = replacement
+                menu.forget(old)
+                menu.open(replacement, SettingsMenu.Tab.CHAT)
+            } finally {
+                release.complete(Unit)
+            }
+            assertEquals(replacement, platform.shown.takeNext().first)
+            assertTrue(applied.isEmpty(), "The old Voice save reached the replacement connection")
+        }
+    }
+
+    @Test
+    fun `legacy voice settings retain storage and status without a UUID only live update`() {
+        val player = TestPlayer()
+        val statuses = LinkedBlockingQueue<UUID>()
+        val legacyCalls = LinkedBlockingQueue<VoicePreferences>()
+        withMenu(
+            voice = {
+                object : VoiceSettings {
+                    override fun status(player: UUID): VoiceStatus {
+                        statuses.add(player)
+                        return VoiceStatus(true, null)
+                    }
+
+                    override fun preferencesChanged(player: UUID, preferences: VoicePreferences) {
+                        legacyCalls.add(preferences)
+                    }
+                }
+            }
+        ) { menu, platform, _ ->
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            val original = platform.shown.takeNext().second
+            assertEquals(player.id, statuses.takeNext())
+            menu.onClick(player, voiceClick(original, "Party voice"))
+            platform.shown.takeNext()
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            val stored = platform.shown.takeNext().second
+            assertEquals(player.id, statuses.takeNext())
+            assertEquals("Off - click to turn on", voiceIndicator(stored, "Party voice"))
+            assertTrue(legacyCalls.isEmpty())
         }
     }
 

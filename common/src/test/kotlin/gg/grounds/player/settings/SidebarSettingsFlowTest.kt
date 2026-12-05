@@ -167,7 +167,10 @@ class SidebarSettingsFlowTest {
                 menu.onClick(player, sidebarClick(platform.dialog()))
                 platform.dialog()
                 assertEquals(true, backend.writes.poll(5, TimeUnit.SECONDS))
-                assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
+                val feedback =
+                    plain.serialize(checkNotNull(player.errors.poll(5, TimeUnit.SECONDS)))
+                assertTrue("Your change could not be confirmed" in feedback)
+                assertTrue("Open your settings again" in feedback)
                 val restored = platform.dialog()
                 assertTrue(platform.visibility.isEmpty())
                 backend.fail = false

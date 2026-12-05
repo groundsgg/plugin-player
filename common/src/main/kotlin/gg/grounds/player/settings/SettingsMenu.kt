@@ -374,7 +374,8 @@ class SettingsMenu<P : Audience>(
                                         // worker, with the same exact-owner check as the game
                                         // callbacks.
                                         notifySaved(session, "local voice preferences") {
-                                            voiceChat()?.preferencesChanged(id, merged)
+                                            (voiceChat() as? ConnectionVoiceSettings)
+                                                ?.preferencesChanged(player, merged)
                                         }
                                         merged
                                     },

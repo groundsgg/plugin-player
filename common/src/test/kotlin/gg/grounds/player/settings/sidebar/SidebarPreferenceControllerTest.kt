@@ -19,7 +19,7 @@ class SidebarPreferenceControllerTest {
             SidebarPreferenceController<Player>(
                 { it.id },
                 { if (fail) error("down") else stored },
-                { it.run() },
+                { _, task -> task.run() },
                 { _, v -> applied += v },
                 { it.run() },
             )
@@ -48,7 +48,7 @@ class SidebarPreferenceControllerTest {
             SidebarPreferenceController<Player>(
                 { it.id },
                 { stored },
-                { callbacks.add(it) },
+                { _, task -> callbacks.add(task) },
                 { p, v -> applied += p to v },
                 { it.run() },
             )
@@ -80,7 +80,7 @@ class SidebarPreferenceControllerTest {
                     check(release.await(5, TimeUnit.SECONDS))
                     true
                 },
-                { it.run() },
+                { _, task -> task.run() },
                 { _, v -> applied += v },
                 { it.run() },
             )
@@ -110,7 +110,7 @@ class SidebarPreferenceControllerTest {
             SidebarPreferenceController<Player>(
                 { it.id },
                 { stored },
-                { it.run() },
+                { _, task -> task.run() },
                 { p, v -> applied += p to v },
                 { it.run() },
             )

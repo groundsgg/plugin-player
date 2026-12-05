@@ -43,7 +43,10 @@ import net.minestom.server.timer.TaskSchedule
  * On a lobby it also answers a bare `/region`, the menu on its region tab: the proxy keeps
  * `/region` everywhere else and hands the bare command on only from a lobby.
  */
-class GroundsSettingsModule : GroundsModule {
+class GroundsSettingsModule
+internal constructor(private val createClient: () -> PlayerSettingsClient) : GroundsModule {
+    constructor() : this({ PlayerSettingsClient.fromEnvironment() })
+
     override val id: String = MODULE_ID
 
     private val io =
@@ -62,12 +65,12 @@ class GroundsSettingsModule : GroundsModule {
         // Read per call, not once here: modules install in an order nobody declares, so the lobby
         // may register its hooks after this module installed.
         val hooks = { ctx.services.get<SettingsHooks>() }
-        val client = PlayerSettingsClient.fromEnvironment()
+        val client = createClient()
         val sidebar =
             SidebarPreferenceController<Player>(
                 idOf = { it.uuid },
                 read = client::sidebarEnabled,
-                dispatch = { MinecraftServer.getSchedulerManager().scheduleNextTick(it) },
+                dispatch = { player, task -> MinestomSettings.dispatch(player, task::run) },
                 apply = SidebarVisibility::setVisible,
                 execute = { if (!io.isShutdown) runCatching { io.execute(it) } },
             )
@@ -76,7 +79,7 @@ class GroundsSettingsModule : GroundsModule {
             PlayerPreferenceController<Player, String?>(
                 idOf = { it.uuid },
                 read = client::locale,
-                dispatch = { MinecraftServer.getSchedulerManager().scheduleNextTick(it) },
+                dispatch = { player, task -> MinestomSettings.dispatch(player, task::run) },
                 apply = { player, tag ->
                     SidebarLocale.set(player, tag)
                     try {

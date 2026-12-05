@@ -7,7 +7,7 @@ import java.util.UUID
 class SidebarPreferenceController<P : Any>(
     idOf: (P) -> UUID,
     read: (UUID) -> Boolean,
-    dispatch: (Runnable) -> Unit,
+    dispatch: (P, Runnable) -> Unit,
     apply: (P, Boolean) -> Unit,
     execute: (Runnable) -> Unit,
 ) : AutoCloseable {
