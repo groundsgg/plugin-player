@@ -29,6 +29,7 @@ class LangCommandTest {
             args ->
             when (method.name) {
                 "getUniqueId" -> id
+                "isActive" -> true
                 "setEffectiveLocale" -> {
                     locale = args[0] as Locale
                     null

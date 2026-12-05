@@ -79,9 +79,16 @@ class PlayerPresenceService : AutoCloseable {
         if (result is ExactPlayerLoginResult.Accepted) {
             val lease =
                 ConnectionLease(player.uniqueId, sessionId, result.session.leaseExpiresAtMillis)
-            synchronized(connections) {
-                if (player.isActive) connections[player] = lease else logoutExact(lease)
-            }
+            val recorded =
+                synchronized(connections) {
+                    if (!player.isActive) {
+                        false
+                    } else {
+                        connections[player] = lease
+                        true
+                    }
+                }
+            if (!recorded) logoutExact(lease)
         }
         return result
     }
@@ -108,15 +115,13 @@ class PlayerPresenceService : AutoCloseable {
         }
 
     fun confirmHeartbeat(leases: Collection<ConnectionLease>, leaseMillis: Long) {
+        val acknowledged = leases.mapTo(HashSet(leases.size)) { it.playerId to it.sessionId }
         val expiresAt = System.currentTimeMillis() + leaseMillis
         synchronized(connections) {
-            connections.entries.toList().forEach { (player, current) ->
-                if (
-                    leases.any {
-                        it.playerId == current.playerId && it.sessionId == current.sessionId
-                    }
-                ) {
-                    connections[player] = current.copy(leaseExpiresAtMillis = expiresAt)
+            connections.entries.forEach { entry ->
+                val current = entry.value
+                if ((current.playerId to current.sessionId) in acknowledged) {
+                    entry.setValue(current.copy(leaseExpiresAtMillis = expiresAt))
                 }
             }
         }
