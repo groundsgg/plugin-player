@@ -12,7 +12,8 @@ import gg.grounds.i18n.Translations
 import gg.grounds.locale.PlayerLocaleCache
 import gg.grounds.locale.SupportedLanguages
 import gg.grounds.presence.PlayerPresenceService
-import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import org.slf4j.Logger
 
 /**
@@ -30,6 +31,8 @@ object LangCommand {
         presence: PlayerPresenceService,
         logger: Logger,
         messages: Translations,
+        persistenceExecutor: Executor,
+        reconcileLocale: (Player) -> Unit,
     ): BrigadierCommand {
         val node =
             LiteralArgumentBuilder.literal<CommandSource>("lang")
@@ -65,21 +68,38 @@ object LangCommand {
                                 return@executes 1
                             }
 
-                            cache.choose(player, locale)
+                            val write = cache.choose(player, locale) ?: return@executes 0
+                            try {
+                                persistenceExecutor.execute {
+                                    var persisted = false
+                                    try {
+                                        if (cache.isPending(write)) {
+                                            persisted = presence.setLocale(write.playerId, code)
+                                            if (!persisted) {
+                                                logger.warn(
+                                                    "Locale persistence failed (playerId={}, code={})",
+                                                    write.playerId,
+                                                    code,
+                                                )
+                                            }
+                                        }
+                                    } finally {
+                                        cache.completeWrite(write, persisted)?.let(reconcileLocale)
+                                    }
+                                }
+                            } catch (_: RejectedExecutionException) {
+                                cache.completeWrite(write)
+                                logger.warn(
+                                    "Locale persistence rejected (playerId={}, code={}, reason=executor_rejected)",
+                                    write.playerId,
+                                    code,
+                                )
+                            }
                             messages.send(
                                 player,
                                 PlayerMessage.LANG_SET,
                                 "language" to SupportedLocales.displayName(locale, locale),
                             )
-                            CompletableFuture.runAsync {
-                                if (!presence.setLocale(player.uniqueId, code)) {
-                                    logger.warn(
-                                        "Locale persistence failed (playerId={}, code={})",
-                                        player.uniqueId,
-                                        code,
-                                    )
-                                }
-                            }
                             1
                         }
                 )

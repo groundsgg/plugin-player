@@ -54,6 +54,9 @@ sealed class ExactPlayerLoginResult {
     data class Error(val message: String) : ExactPlayerLoginResult()
 }
 
+/** A confirmed locale preference. A null tag means the player follows their client locale. */
+data class StoredPlayerLocale(val tag: String?)
+
 /** What came of releasing a session. Only [Removed] means this proxy actually held one. */
 sealed class PlayerLogoutResult {
     data object Removed : PlayerLogoutResult()

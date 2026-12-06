@@ -38,6 +38,10 @@ class SidebarSettingsFlowTest {
 
         override fun id(player: TestPlayer) = player.id
 
+        override fun isCurrent(player: TestPlayer) = true
+
+        override fun dispatch(player: TestPlayer, action: () -> Unit) = action()
+
         override fun show(player: TestPlayer, dialog: SettingsDialog) {
             shown.add(dialog)
         }
@@ -139,7 +143,7 @@ class SidebarSettingsFlowTest {
                     "Stored OFF must toggle ON",
                 )
                 assertEquals(true, platform.visibility.poll(5, TimeUnit.SECONDS))
-                menu.forget(player.id)
+                menu.forget(player)
                 menu.open(player, SettingsMenu.Tab.GAMEPLAY)
                 menu.onClick(player, sidebarClick(platform.dialog()))
                 assertEquals(
@@ -163,7 +167,10 @@ class SidebarSettingsFlowTest {
                 menu.onClick(player, sidebarClick(platform.dialog()))
                 platform.dialog()
                 assertEquals(true, backend.writes.poll(5, TimeUnit.SECONDS))
-                assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
+                val feedback =
+                    plain.serialize(checkNotNull(player.errors.poll(5, TimeUnit.SECONDS)))
+                assertTrue("Your change could not be confirmed" in feedback)
+                assertTrue("Open your settings again" in feedback)
                 val restored = platform.dialog()
                 assertTrue(platform.visibility.isEmpty())
                 backend.fail = false

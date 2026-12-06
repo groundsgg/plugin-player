@@ -385,6 +385,38 @@ class HttpPlayerPresenceClientTest {
     }
 
     @Test
+    fun `locale lookup confirms a stored tag or an empty preference`() {
+        val path = "/v1/players/$PLAYER_ID/locale"
+        routes[path] = 200 to """{"locale":"de-DE"}"""
+        assertEquals(StoredPlayerLocale("de-DE"), client.readLocale(PLAYER_ID))
+        assertEquals("de-DE", client.getLocale(PLAYER_ID))
+
+        routes[path] = 200 to """{"locale":null}"""
+        assertEquals(StoredPlayerLocale(null), client.readLocale(PLAYER_ID))
+
+        routes[path] = 200 to """{"locale":""}"""
+        assertEquals(StoredPlayerLocale(null), client.readLocale(PLAYER_ID))
+    }
+
+    @Test
+    fun `failed or malformed locale lookup cannot confirm an empty preference`() {
+        val path = "/v1/players/$PLAYER_ID/locale"
+        val invalidResponses =
+            listOf(
+                503 to """{"locale":null}""",
+                404 to "",
+                200 to "",
+                200 to "{",
+                200 to "{}",
+                200 to """{"locale":123}""",
+            )
+        invalidResponses.forEach { (status, body) ->
+            routes[path] = status to body
+            assertNull(client.readLocale(PLAYER_ID), "$status $body")
+        }
+    }
+
+    @Test
     fun `storing a locale reports whether it landed`() {
         routes["/v1/players/$PLAYER_ID/locale"] = 204 to ""
 

@@ -28,11 +28,11 @@ import tools.jackson.databind.json.JsonMapper
 class HttpPlayerPresenceClient(
     baseUrl: String,
     private val tokenProvider: () -> String? = WorkloadToken::load,
-    private val httpClient: HttpClient =
-        HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(),
+    httpClient: HttpClient = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(),
 ) : AutoCloseable {
 
     private val baseUrl = normalizeBaseUrl(baseUrl)
+    private val transport = PresenceHttpTransport(httpClient)
     private val mapper = JsonMapper.builder().build()
 
     /**
@@ -48,21 +48,21 @@ class HttpPlayerPresenceClient(
         proxyId: String = "",
         region: String = "",
     ): PlayerLoginResult {
-        val body =
-            mapper.writeValueAsString(
-                mapOf(
-                    "playerId" to playerId.toString(),
-                    "playerName" to playerName,
-                    "proxyId" to proxyId,
-                    "region" to region,
-                )
-            )
         val response =
-            send(
+            transport.send {
+                val body =
+                    mapper.writeValueAsString(
+                        mapOf(
+                            "playerId" to playerId.toString(),
+                            "playerName" to playerName,
+                            "proxyId" to proxyId,
+                            "region" to region,
+                        )
+                    )
                 request("/v1/players/sessions")
                     .header("Content-Type", APPLICATION_JSON)
                     .POST(HttpRequest.BodyPublishers.ofString(body))
-            ) ?: return PlayerLoginResult.Unavailable("presence service did not answer")
+            } ?: return PlayerLoginResult.Unavailable("presence service did not answer")
 
         return when (response.statusCode()) {
             201 -> PlayerLoginResult.Accepted
@@ -81,25 +81,26 @@ class HttpPlayerPresenceClient(
         proxyId: String,
         region: String,
     ): ExactPlayerLoginResult {
-        val body =
-            mapper.writeValueAsString(
-                mapOf(
-                    "playerId" to playerId.toString(),
-                    "sessionId" to sessionId.toString(),
-                    "playerName" to playerName,
-                    "proxyId" to proxyId,
-                    "region" to region,
-                )
-            )
+        val deadline = PresenceDeadline()
         val claimRequest = {
+            val body =
+                mapper.writeValueAsString(
+                    mapOf(
+                        "playerId" to playerId.toString(),
+                        "sessionId" to sessionId.toString(),
+                        "playerName" to playerName,
+                        "proxyId" to proxyId,
+                        "region" to region,
+                    )
+                )
             request("/v2/players/sessions")
                 .header("Content-Type", APPLICATION_JSON)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
         }
         var response: HttpResponse<String>? = null
         var attempts = 0
-        while (attempts < EXACT_CLAIM_ATTEMPTS) {
-            val current = send(claimRequest())
+        while (attempts < EXACT_CLAIM_ATTEMPTS && deadline.remaining() > 0) {
+            val current = transport.send(deadline, claimRequest)
             attempts++
             response = current
             if (current != null && current.statusCode() !in 500..599) break
@@ -108,7 +109,7 @@ class HttpPlayerPresenceClient(
         if (finalResponse == null || finalResponse.statusCode() in 500..599) {
             // The first request may have committed while its response was lost. This random ID is
             // unique to this connection, so an exact cleanup cannot touch a later connection.
-            logoutExactSession(playerId, sessionId)
+            transport.cleanup(deadline, listOf(logoutRequest(playerId, sessionId)))
             return ExactPlayerLoginResult.Unavailable(
                 finalResponse?.let { problemDetail(it.body()) } ?: "presence service did not answer"
             )
@@ -136,24 +137,24 @@ class HttpPlayerPresenceClient(
 
     /** Renew exact profile/session pairs. A missing lease is a fence signal to the caller. */
     fun heartbeatExactSessions(sessions: Collection<Pair<UUID, UUID>>): PlayerHeartbeatResult {
-        val body =
-            mapper.writeValueAsString(
-                mapOf(
-                    "sessions" to
-                        sessions.map { (playerId, sessionId) ->
-                            mapOf(
-                                "playerId" to playerId.toString(),
-                                "sessionId" to sessionId.toString(),
-                            )
-                        }
-                )
-            )
         val response =
-            send(
+            transport.send {
+                val body =
+                    mapper.writeValueAsString(
+                        mapOf(
+                            "sessions" to
+                                sessions.map { (playerId, sessionId) ->
+                                    mapOf(
+                                        "playerId" to playerId.toString(),
+                                        "sessionId" to sessionId.toString(),
+                                    )
+                                }
+                        )
+                    )
                 request("/v2/players/sessions/heartbeats")
                     .header("Content-Type", APPLICATION_JSON)
                     .POST(HttpRequest.BodyPublishers.ofString(body))
-            )
+            }
                 ?: return PlayerHeartbeatResult(
                     false,
                     "presence service did not answer",
@@ -162,18 +163,16 @@ class HttpPlayerPresenceClient(
                 )
         if (response.statusCode() != 200)
             return PlayerHeartbeatResult(false, problemDetail(response.body()), 0, sessions.size)
-        val json = parse(response.body())
-        return PlayerHeartbeatResult(
-            true,
-            "heartbeat accepted",
-            json?.get("updated")?.asInt() ?: 0,
-            json?.get("missing")?.asInt() ?: 0,
-        )
+        return heartbeatResult(response.body(), sessions.size)
+    }
+
+    private fun logoutRequest(playerId: UUID, sessionId: UUID): PresenceRequest = {
+        request("/v2/players/$playerId/session?sessionId=$sessionId").DELETE()
     }
 
     fun logoutExactSession(playerId: UUID, sessionId: UUID): PlayerLogoutResult {
         val response =
-            send(request("/v2/players/$playerId/session?sessionId=$sessionId").DELETE())
+            transport.send(request = logoutRequest(playerId, sessionId))
                 ?: return PlayerLogoutResult.Failed("presence service did not answer")
         return when (response.statusCode()) {
             204 -> PlayerLogoutResult.Removed
@@ -183,16 +182,16 @@ class HttpPlayerPresenceClient(
     }
 
     fun updateExactSessionServer(playerId: UUID, sessionId: UUID, serverName: String): Boolean {
-        val body =
-            mapper.writeValueAsString(
-                mapOf("sessionId" to sessionId.toString(), "serverName" to serverName)
-            )
         val response =
-            send(
+            transport.send {
+                val body =
+                    mapper.writeValueAsString(
+                        mapOf("sessionId" to sessionId.toString(), "serverName" to serverName)
+                    )
                 request("/v2/players/$playerId/session/server")
                     .header("Content-Type", APPLICATION_JSON)
                     .PUT(HttpRequest.BodyPublishers.ofString(body))
-            ) ?: return false
+            } ?: return false
         return response.statusCode() == 204
     }
 
@@ -201,16 +200,19 @@ class HttpPlayerPresenceClient(
         sessionId: UUID,
         boundedAdmission: Boolean = false,
     ): SessionHandoff? {
-        val body =
-            mapper.writeValueAsString(
-                mapOf("sessionId" to sessionId.toString(), "boundedAdmission" to boundedAdmission)
-            )
         val response =
-            send(
+            transport.send {
+                val body =
+                    mapper.writeValueAsString(
+                        mapOf(
+                            "sessionId" to sessionId.toString(),
+                            "boundedAdmission" to boundedAdmission,
+                        )
+                    )
                 request("/v2/players/$playerId/session/transfer")
                     .header("Content-Type", APPLICATION_JSON)
                     .POST(HttpRequest.BodyPublishers.ofString(body))
-            ) ?: return null
+            } ?: return null
         if (response.statusCode() != 201) return null
         val json = parse(response.body()) ?: return null
         val token = json.get("token")?.asString()?.takeIf(String::isNotBlank) ?: return null
@@ -218,7 +220,12 @@ class HttpPlayerPresenceClient(
         return SessionHandoff(token, parseInstantMillis(expiry))
     }
 
-    private fun abortHandoff(playerId: UUID, token: String, connectionId: UUID, proxyId: String) {
+    private fun abortHandoffRequest(
+        playerId: UUID,
+        token: String,
+        connectionId: UUID,
+        proxyId: String,
+    ): PresenceRequest = {
         val body =
             mapper.writeValueAsString(
                 mapOf(
@@ -228,11 +235,9 @@ class HttpPlayerPresenceClient(
                     "destinationProxyId" to proxyId,
                 )
             )
-        send(
-            request("/v2/players/sessions/transfer/admission/abort")
-                .header("Content-Type", APPLICATION_JSON)
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-        )
+        request("/v2/players/sessions/transfer/admission/abort")
+            .header("Content-Type", APPLICATION_JSON)
+            .POST(HttpRequest.BodyPublishers.ofString(body))
     }
 
     fun consumeHandoff(
@@ -244,28 +249,36 @@ class HttpPlayerPresenceClient(
         region: String,
         admissionConnectionId: UUID? = null,
     ): ExactPlayerLoginResult {
-        val body =
-            mapper.writeValueAsString(
-                mapOf(
-                    "playerId" to playerId.toString(),
-                    "sessionId" to sessionId.toString(),
-                    "handoffToken" to token,
-                    "playerName" to playerName,
-                    "proxyId" to proxyId,
-                    "region" to region,
-                    "connectionId" to admissionConnectionId?.toString(),
-                )
+        val deadline = PresenceDeadline()
+        fun cleanup() =
+            transport.cleanup(
+                deadline,
+                buildList {
+                    if (admissionConnectionId != null)
+                        add(abortHandoffRequest(playerId, token, admissionConnectionId, proxyId))
+                    add(logoutRequest(playerId, sessionId))
+                },
             )
         val response =
-            send(
+            transport.send(deadline) {
+                val body =
+                    mapper.writeValueAsString(
+                        mapOf(
+                            "playerId" to playerId.toString(),
+                            "sessionId" to sessionId.toString(),
+                            "handoffToken" to token,
+                            "playerName" to playerName,
+                            "proxyId" to proxyId,
+                            "region" to region,
+                            "connectionId" to admissionConnectionId?.toString(),
+                        )
+                    )
                 request("/v2/players/sessions/transfer")
                     .header("Content-Type", APPLICATION_JSON)
                     .POST(HttpRequest.BodyPublishers.ofString(body))
-            )
+            }
         if (response == null || response.statusCode() in 500..599) {
-            if (admissionConnectionId != null)
-                abortHandoff(playerId, token, admissionConnectionId, proxyId)
-            logoutExactSession(playerId, sessionId)
+            cleanup()
             return ExactPlayerLoginResult.Unavailable(
                 response?.let { problemDetail(it.body()) } ?: "presence service did not answer"
             )
@@ -281,9 +294,7 @@ class HttpPlayerPresenceClient(
                         AdmittedPlayerSession(sessionId, parseInstantMillis(expiry))
                     )
                 else {
-                    if (admissionConnectionId != null)
-                        abortHandoff(playerId, token, admissionConnectionId, proxyId)
-                    logoutExactSession(playerId, sessionId)
+                    cleanup()
                     ExactPlayerLoginResult.Error(
                         "presence service returned an invalid transferred lease"
                     )
@@ -305,7 +316,7 @@ class HttpPlayerPresenceClient(
     fun logout(playerId: UUID, proxyId: String = ""): PlayerLogoutResult {
         val query = if (proxyId.isBlank()) "" else "?proxyId=${encode(proxyId)}"
         val response =
-            send(request("/v1/players/$playerId/session$query").DELETE())
+            transport.send { request("/v1/players/$playerId/session$query").DELETE() }
                 ?: return PlayerLogoutResult.Failed("presence service did not answer")
 
         return when (response.statusCode()) {
@@ -317,13 +328,14 @@ class HttpPlayerPresenceClient(
 
     /** Keeps every session this proxy holds alive, in one call. */
     fun heartbeatBatch(playerIds: Collection<UUID>): PlayerHeartbeatResult {
-        val body = mapper.writeValueAsString(mapOf("playerIds" to playerIds.map(UUID::toString)))
         val response =
-            send(
+            transport.send {
+                val body =
+                    mapper.writeValueAsString(mapOf("playerIds" to playerIds.map(UUID::toString)))
                 request("/v1/players/sessions/heartbeats")
                     .header("Content-Type", APPLICATION_JSON)
                     .POST(HttpRequest.BodyPublishers.ofString(body))
-            )
+            }
                 ?: return PlayerHeartbeatResult(
                     success = false,
                     message = "presence service did not answer",
@@ -339,13 +351,23 @@ class HttpPlayerPresenceClient(
                 missing = playerIds.size,
             )
         }
-        val json = parse(response.body())
-        return PlayerHeartbeatResult(
-            success = true,
-            message = "heartbeat accepted",
-            updated = json?.get("updated")?.asInt() ?: 0,
-            missing = json?.get("missing")?.asInt() ?: 0,
-        )
+        return heartbeatResult(response.body(), playerIds.size)
+    }
+
+    private fun heartbeatResult(body: String, requested: Int): PlayerHeartbeatResult {
+        val json = parse(body)
+        val updated =
+            json?.get("updated")?.takeIf { it.isIntegralNumber && it.canConvertToInt() }?.asInt()
+        val missing =
+            json?.get("missing")?.takeIf { it.isIntegralNumber && it.canConvertToInt() }?.asInt()
+        if (updated == null || missing == null || updated < 0 || missing < 0)
+            return PlayerHeartbeatResult(
+                false,
+                "presence service returned an invalid heartbeat",
+                0,
+                requested,
+            )
+        return PlayerHeartbeatResult(true, "heartbeat accepted", updated, missing)
     }
 
     /** Who and where a player is, or null when they are not online or we could not ask. */
@@ -359,9 +381,9 @@ class HttpPlayerPresenceClient(
     /** Tab-complete candidates. The server caps the count; a blank prefix returns nothing. */
     fun suggestNames(prefix: String, limit: Int): List<String> {
         val response =
-            send(
+            transport.send {
                 request("/v1/players/names/suggestions?prefix=${encode(prefix)}&limit=$limit").GET()
-            ) ?: return emptyList()
+            } ?: return emptyList()
         if (response.statusCode() != 200) return emptyList()
         val names = parse(response.body())?.get("playerNames") ?: return emptyList()
         return names.mapNotNull { it.asString() }
@@ -369,13 +391,13 @@ class HttpPlayerPresenceClient(
 
     /** Records the backend server a player moved to. False means the move was not recorded. */
     fun updateServer(playerId: UUID, serverName: String): Boolean {
-        val body = mapper.writeValueAsString(mapOf("serverName" to serverName))
         val response =
-            send(
+            transport.send {
+                val body = mapper.writeValueAsString(mapOf("serverName" to serverName))
                 request("/v1/players/$playerId/session/server")
                     .header("Content-Type", APPLICATION_JSON)
                     .PUT(HttpRequest.BodyPublishers.ofString(body))
-            ) ?: return false
+            } ?: return false
         return response.statusCode() == 204
     }
 
@@ -409,22 +431,45 @@ class HttpPlayerPresenceClient(
         return ProxyPlayerCounts(proxies, json.get("total")?.asInt() ?: 0)
     }
 
-    /** The player's stored language tag, or null when they have chosen none. */
-    fun getLocale(playerId: UUID): String? =
-        readJson("/v1/players/$playerId/locale")
-            ?.get("locale")
-            ?.asString()
-            ?.takeIf(String::isNotEmpty)
+    /** The stored language tag, or null if unset or unavailable. */
+    fun getLocale(playerId: UUID): String? = readLocale(playerId)?.tag
+
+    /** The confirmed locale preference, or null if the lookup could not confirm one. */
+    fun readLocale(playerId: UUID): StoredPlayerLocale? =
+        storedLocale(readJson("/v1/players/$playerId/locale"))
+
+    /**
+     * Reads within the worker's admission deadline, including the projected token and response
+     * body.
+     */
+    fun readLocale(
+        playerId: UUID,
+        reader: LocaleReader,
+        remainingNanos: () -> Long,
+    ): StoredPlayerLocale? {
+        val request = request("/v1/players/$playerId/locale").GET()
+        val response = reader.send(request, remainingNanos) ?: return null
+        return if (response.statusCode() == 200) storedLocale(parse(response.body())) else null
+    }
+
+    private fun storedLocale(json: JsonNode?): StoredPlayerLocale? {
+        val locale = json?.get("locale") ?: return null
+        return when {
+            locale.isNull -> StoredPlayerLocale(null)
+            locale.isString -> StoredPlayerLocale(locale.stringValue().takeIf(String::isNotEmpty))
+            else -> null
+        }
+    }
 
     /** Stores, or with a blank tag clears, the player's language. */
     fun setLocale(playerId: UUID, locale: String): Boolean {
-        val body = mapper.writeValueAsString(mapOf("locale" to locale))
         val response =
-            send(
+            transport.send {
+                val body = mapper.writeValueAsString(mapOf("locale" to locale))
                 request("/v1/players/$playerId/locale")
                     .header("Content-Type", APPLICATION_JSON)
                     .PUT(HttpRequest.BodyPublishers.ofString(body))
-            ) ?: return false
+            } ?: return false
         return response.statusCode() == 204
     }
 
@@ -440,18 +485,18 @@ class HttpPlayerPresenceClient(
 
     /** Stores, or with null or a blank code clears, the player's preferred region. */
     fun setRegion(playerId: UUID, region: String?): Boolean {
-        val body = mapper.writeValueAsString(mapOf("region" to region))
         val response =
-            send(
+            transport.send {
+                val body = mapper.writeValueAsString(mapOf("region" to region))
                 request("/v1/players/$playerId/region")
                     .header("Content-Type", APPLICATION_JSON)
                     .PUT(HttpRequest.BodyPublishers.ofString(body))
-            ) ?: return false
+            } ?: return false
         return response.statusCode() == 204
     }
 
     override fun close() {
-        httpClient.close()
+        transport.close()
     }
 
     private fun readSession(path: String): PlayerSessionInfo? {
@@ -471,7 +516,7 @@ class HttpPlayerPresenceClient(
     }
 
     private fun readJson(path: String): JsonNode? {
-        val response = send(request(path).GET()) ?: return null
+        val response = transport.send { request(path).GET() } ?: return null
         if (response.statusCode() != 200) return null
         return parse(response.body())
     }
@@ -484,17 +529,6 @@ class HttpPlayerPresenceClient(
         tokenProvider()?.let { builder.header("Authorization", "Bearer $it") }
         return builder
     }
-
-    /** Null for anything that stopped the exchange: a timeout, a refused connection, a thread. */
-    private fun send(builder: HttpRequest.Builder): HttpResponse<String>? =
-        try {
-            httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString())
-        } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
-            null
-        } catch (_: Exception) {
-            null
-        }
 
     private fun parse(body: String?): JsonNode? =
         try {

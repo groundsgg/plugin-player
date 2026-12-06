@@ -58,6 +58,7 @@ class PlayerHeartbeatScheduler(
             return
         }
 
+        val requestStartedMillis = System.currentTimeMillis()
         val result = presenceService.heartbeatExact(leases)
         if (!result.success || result.missing > 0 || result.updated != leases.size) {
             val interval =
@@ -114,7 +115,7 @@ class PlayerHeartbeatScheduler(
                         System.getenv(SESSION_TTL_ENV),
                     )
                     .sessionTtlSeconds * 1_000L
-            presenceService.confirmHeartbeat(leases, ttlMillis)
+            presenceService.confirmHeartbeatFrom(leases, ttlMillis, requestStartedMillis)
             logger.debug(
                 "Player session heartbeat batch completed (playerCount={}, updated={}, missing={}, result=success)",
                 leases.size,

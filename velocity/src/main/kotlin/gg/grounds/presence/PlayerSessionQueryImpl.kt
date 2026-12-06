@@ -1,14 +1,20 @@
 package gg.grounds.presence
 
+import com.velocitypowered.api.proxy.Player
 import gg.grounds.player.presence.PlayerSessionInfo as PresenceSessionInfo
 import gg.grounds.player.presence.ProxyPlayerCounts
 import gg.grounds.player.presence.ServerPlayerCounts
 import gg.grounds.proxy.api.NetworkPlayerCounts
+import gg.grounds.proxy.api.NetworkPlayerSession
 import gg.grounds.proxy.api.NetworkProxyCounts
 import gg.grounds.proxy.api.PlayerSessionInfo
-import gg.grounds.proxy.api.PlayerSessionQuery
 import gg.grounds.proxy.api.ProxyPlayers
+import gg.grounds.proxy.api.ResolvedPlayerSessionQuery
+import gg.grounds.proxy.api.SessionRead
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+import net.kyori.adventure.audience.Audience
 
 /**
  * Answers "who is this player, and are they online" for the whole network, from service-player.
@@ -17,8 +23,32 @@ import java.util.UUID
  * without this, a proxy could only ever see its own players, which is why /msg and party invites
  * did not cross proxies.
  */
-class PlayerSessionQueryImpl(private val presenceService: PlayerPresenceService) :
-    PlayerSessionQuery {
+class PlayerSessionQueryImpl(
+    private val presenceService: PlayerPresenceService,
+    private val currentPlayer: (UUID) -> Player?,
+) : ResolvedPlayerSessionQuery {
+    constructor(presenceService: PlayerPresenceService) : this(presenceService, { null })
+
+    override fun resolveSession(
+        playerId: UUID
+    ): CompletionStage<SessionRead<NetworkPlayerSession?>> =
+        presenceService.resolvedSessions?.resolveSession(playerId) ?: unavailable()
+
+    override fun resolveSessionByName(
+        name: String
+    ): CompletionStage<SessionRead<NetworkPlayerSession?>> =
+        presenceService.resolvedSessions?.resolveSessionByName(name) ?: unavailable()
+
+    override fun lookupSessions(
+        playerIds: Collection<UUID>
+    ): CompletionStage<SessionRead<Map<UUID, NetworkPlayerSession>>> =
+        presenceService.resolvedSessions?.lookupSessions(playerIds) ?: unavailable()
+
+    override fun currentSessionId(recipient: Audience): UUID? =
+        (recipient as? Player)?.let { presenceService.currentSessionId(it, currentPlayer) }
+
+    private fun <T> unavailable(): CompletionStage<SessionRead<T>> =
+        CompletableFuture.completedFuture(SessionRead.Unavailable)
 
     override fun getSession(playerId: UUID): PlayerSessionInfo? =
         presenceService.getSession(playerId)?.let(::toInfo)

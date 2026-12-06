@@ -11,6 +11,7 @@ enum class SettingsMessage(
     override val level: SystemLevel = SystemLevel.INFO,
 ) : SystemMessageKey {
     SETTINGS_UNAVAILABLE("settings.unavailable", level = SystemLevel.ERROR),
+    SETTINGS_SAVE_BUSY("settings.save-busy", level = SystemLevel.ERROR),
     SETTINGS_SAVE_FAILED("settings.save-failed", level = SystemLevel.ERROR),
     SETTINGS_TITLE("settings.menu.title"),
     SETTINGS_GENERAL("settings.menu.general"),
