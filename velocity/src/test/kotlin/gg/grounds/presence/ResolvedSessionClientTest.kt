@@ -3,6 +3,9 @@ package gg.grounds.presence
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import gg.grounds.proxy.api.*
+import java.lang.foreign.FunctionDescriptor
+import java.lang.foreign.Linker
+import java.lang.foreign.ValueLayout
 import java.net.InetSocketAddress
 import java.time.Duration
 import java.util.UUID
@@ -11,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import tools.jackson.databind.json.JsonMapper
 
 class ResolvedSessionClientTest {
@@ -34,6 +38,54 @@ class ResolvedSessionClientTest {
                 "region" to null,
             )
         )
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "GROUNDS_TEST_PINNED_CALLBACKS", matches = "true")
+    fun acceptedResultsCompleteWhileBothJvmCarriersAreInNativeCalls() {
+        assertEquals(2, Runtime.getRuntime().availableProcessors())
+        val linker = Linker.nativeLinker()
+        val sleep =
+            linker.downcallHandle(
+                linker.defaultLookup().find("sleep").orElseThrow(),
+                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_INT),
+            )
+        val pinned = CountDownLatch(2)
+        val blockers =
+            List(2) {
+                Thread.startVirtualThread {
+                    pinned.countDown()
+                    check((sleep.invokeExact(5) as Int) == 0)
+                }
+            }
+        try {
+            assertTrue(pinned.await(2, TimeUnit.SECONDS))
+            val release = CountDownLatch(1)
+            ResolvedSessionClient(
+                    "localhost:0",
+                    {
+                        release.await()
+                        null
+                    },
+                    Duration.ofMillis(250),
+                )
+                .use { client ->
+                    try {
+                        assertEquals(
+                            SessionRead.Unavailable,
+                            client.resolveSession(id).toCompletableFuture().get(1, TimeUnit.SECONDS),
+                        )
+                        val accepted = client.resolveSession(id).toCompletableFuture()
+                        client.close()
+                        assertEquals(SessionRead.Unavailable, accepted.get(1, TimeUnit.SECONDS))
+                    } finally {
+                        release.countDown()
+                    }
+                }
+            assertTrue(blockers.all { it.isAlive })
+        } finally {
+            blockers.forEach { it.join() }
+        }
+    }
 
     @Test
     fun remoteReadsCarryCanonicalTargetAndUseOnePostForTheEntireBatch() {

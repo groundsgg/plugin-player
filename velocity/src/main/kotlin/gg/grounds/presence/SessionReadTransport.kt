@@ -96,13 +96,19 @@ internal class SessionReadTransport(
 
         private fun finish(result: SessionRead<T>) {
             if (!resultChosen.compareAndSet(false, true)) return
-            Thread.ofVirtual().name("grounds-session-result").start {
-                try {
-                    answer.complete(result)
-                } finally {
-                    completions.release()
+            // Native consumer calls can pin every virtual carrier. Each reserved completion
+            // gets its own daemon thread until its synchronous continuations return.
+            Thread.ofPlatform()
+                .daemon()
+                .inheritInheritableThreadLocals(false)
+                .name("grounds-session-result")
+                .start {
+                    try {
+                        answer.complete(result)
+                    } finally {
+                        completions.release()
+                    }
                 }
-            }
         }
 
         @Volatile private var exchange: CompletableFuture<HttpResponse<ByteArray>>? = null
