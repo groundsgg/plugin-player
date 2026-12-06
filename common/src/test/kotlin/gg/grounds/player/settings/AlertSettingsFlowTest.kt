@@ -35,6 +35,10 @@ class AlertSettingsFlowTest {
 
         override fun id(player: TestPlayer) = player.id
 
+        override fun isCurrent(player: TestPlayer) = true
+
+        override fun dispatch(player: TestPlayer, action: () -> Unit) = action()
+
         override fun show(player: TestPlayer, dialog: SettingsDialog) {
             shown.add(dialog)
         }
@@ -138,7 +142,7 @@ class AlertSettingsFlowTest {
                         "Stored OFF must toggle ON",
                     )
                     assertTrue(platform.refreshes.isEmpty())
-                    menu.forget(player.id)
+                    menu.forget(player)
                     menu.open(player, SettingsMenu.Tab.ALERTS)
                     menu.onClick(player, alertClick(platform.dialog(), setting))
                     assertEquals(

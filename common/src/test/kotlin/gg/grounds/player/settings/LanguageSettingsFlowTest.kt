@@ -38,6 +38,10 @@ class LanguageSettingsFlowTest {
 
         override fun id(player: TestPlayer) = player.id
 
+        override fun isCurrent(player: TestPlayer) = true
+
+        override fun dispatch(player: TestPlayer, action: () -> Unit) = action()
+
         override fun show(player: TestPlayer, dialog: SettingsDialog) {
             shown.add(dialog)
         }

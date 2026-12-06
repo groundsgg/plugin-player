@@ -1,14 +1,34 @@
 package gg.grounds.player.settings
 
+import com.google.gson.JsonParser
+import com.sun.net.httpserver.HttpServer
 import gg.grounds.i18n.Translations
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import net.kyori.adventure.audience.Audience
+import net.kyori.adventure.key.Key
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 class SettingsMenuTest {
+
+    @TempDir lateinit var temporary: Path
 
     private val messages =
         Translations.forBundle(
@@ -37,13 +57,17 @@ class SettingsMenuTest {
                         listOf(true, false).flatMap { on ->
                             VOICE_STATES.map { status ->
                                 val state =
-                                    SettingsMenu.State(0, null, on, !on, voiceStatus = status)
-                                        .apply {
-                                            this.tab = tab
-                                            globalChat = !on
-                                            voice = VoicePreferences(on, !on)
-                                            previews.replaceAll { _, _ -> on }
-                                        }
+                                    SettingsMenu.State(
+                                            0,
+                                            null,
+                                            on,
+                                            !on,
+                                            tab = tab,
+                                            globalChat = !on,
+                                            voice = VoicePreferences(on, !on),
+                                            voiceStatus = status,
+                                        )
+                                        .apply { previews.replaceAll { _, _ -> on } }
                                 SettingsMenu.layout(state, text)
                             }
                         }
@@ -188,7 +212,483 @@ class SettingsMenuTest {
         assertEquals("XX", SettingsMenu.regionName("xx", english))
     }
 
+    @Test
+    fun `identical opens share a read while another player can open independently`() {
+        val first = TestPlayer()
+        val second = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val reads = LinkedBlockingQueue<UUID>()
+        withMenu { menu, platform, backend ->
+            backend.beforeLocaleResponse = { id ->
+                reads.add(id)
+                if (id == first.id) release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.open(first)
+                assertEquals(first.id, reads.takeNext())
+                menu.open(first)
+                menu.open(second)
+                assertEquals(second.id, reads.takeNext())
+                assertEquals(second, platform.shown.takeNext().first)
+            } finally {
+                release.complete(Unit)
+            }
+            assertEquals(first, platform.shown.takeNext().first)
+            menu.open(second)
+            assertEquals(second.id, reads.takeNext())
+            assertEquals(second, platform.shown.takeNext().first)
+        }
+    }
+
+    @Test
+    fun `done discards an outstanding read`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val firstRead = CompletableFuture<Unit>()
+        withMenu { menu, platform, backend ->
+            val reads = AtomicInteger()
+            backend.localeFor = { if (reads.incrementAndGet() == 1) "en" else "de" }
+            backend.beforeLocaleResponse = {
+                if (firstRead.complete(Unit)) release.get(5, TimeUnit.SECONDS)
+            }
+            menu.open(player)
+            firstRead.get(5, TimeUnit.SECONDS)
+            assertTrue(menu.onClick(player, Key.key("grounds", "menu/close")))
+            menu.open(player)
+            release.complete(Unit)
+            val (owner, dialog) = platform.shown.takeNext()
+            assertEquals(player, owner)
+            assertEquals("Deine Einstellungen", plain.serialize(dialog.title))
+            assertEquals(2, reads.get())
+        }
+    }
+
+    @Test
+    fun `a failed voice write does not leak its field into a later successful write`() {
+        val player = TestPlayer()
+        val other = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val firstPut = CompletableFuture<Unit>()
+        withMenu { menu, platform, backend ->
+            backend.voices[other.id] = VoicePreferences(false, true)
+            backend.allowVoiceWrite = { _, _ ->
+                if (firstPut.complete(Unit)) {
+                    release.get(5, TimeUnit.SECONDS)
+                    false
+                } else true
+            }
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            val original = platform.shown.takeNext().second
+            menu.onClick(player, voiceClick(original, "Party voice"))
+            val optimistic = platform.shown.takeNext().second
+            firstPut.get(5, TimeUnit.SECONDS)
+            menu.onClick(player, voiceClick(optimistic, "Voice hints"))
+            platform.shown.takeNext()
+            val reopenSnapshot = CompletableFuture<VoicePreferences>()
+            backend.beforeLocaleResponse = { id ->
+                if (id == player.id) reopenSnapshot.complete(backend.voices.getValue(id))
+            }
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            release.complete(Unit)
+            assertEquals(player.id to VoicePreferences(false, true), backend.voiceWrites.takeNext())
+            assertEquals(player.id to VoicePreferences(true, false), backend.voiceWrites.takeNext())
+            assertEquals(VoicePreferences(true, false), reopenSnapshot.get(5, TimeUnit.SECONDS))
+            player.errors.takeNext()
+            menu.open(other, SettingsMenu.Tab.CHAT)
+            val nextOwner =
+                generateSequence { platform.shown.takeNext() }.first { it.first === other }
+            assertEquals("Off - click to turn on", voiceIndicator(nextOwner.second, "Party voice"))
+            assertEquals("On - click to turn off", voiceIndicator(nextOwner.second, "Voice hints"))
+        }
+    }
+
+    @Test
+    fun `a queued callback cannot show a menu after an exact connection is replaced`() {
+        val old = TestPlayer()
+        val replacement = TestPlayer(old.id)
+        withMenu { menu, platform, _ ->
+            platform.deferOwnerActions = true
+            platform.connections[old.id] = old
+            menu.open(old)
+            platform.ownerActions.takeNext().invoke()
+            val completedRead = platform.ownerActions.takeNext()
+
+            platform.connections[old.id] = replacement
+            menu.open(replacement)
+            platform.ownerActions.takeNext().invoke()
+            menu.forget(old)
+            completedRead()
+            assertTrue(platform.shown.isEmpty())
+            platform.ownerActions.takeNext().invoke()
+            assertEquals(replacement, platform.shown.takeNext().first)
+        }
+    }
+
+    @Test
+    fun `disconnect discards a load before any owner callback is scheduled`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val heldRead = CompletableFuture<Unit>()
+        withMenu { menu, platform, backend ->
+            backend.beforeLocaleResponse = {
+                if (heldRead.complete(Unit)) release.get(5, TimeUnit.SECONDS)
+            }
+            menu.open(player)
+            heldRead.get(5, TimeUnit.SECONDS)
+            // Forgetting alone must invalidate the request, even if the engine still exposes the
+            // old player in its connection list while it dispatches the disconnect event.
+            menu.forget(player)
+            val replacement = TestPlayer(player.id)
+            platform.connections[player.id] = replacement
+            menu.open(replacement)
+            release.complete(Unit)
+            assertEquals(replacement, platform.shown.takeNext().first)
+        }
+    }
+
+    @Test
+    fun `a player at capacity gets feedback without a ninth optimistic save`() {
+        val player = TestPlayer()
+        val firstPut = CompletableFuture<Unit>()
+        val release = CompletableFuture<Unit>()
+        withMenu { menu, platform, backend ->
+            backend.allowVoiceWrite = { _, _ ->
+                if (firstPut.complete(Unit)) release.get(5, TimeUnit.SECONDS)
+                true
+            }
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            var dialog = platform.shown.takeNext().second
+            try {
+                repeat(8) { index ->
+                    menu.onClick(player, voiceClick(dialog, "Party voice"))
+                    dialog = platform.shown.takeNext().second
+                    if (index == 0) firstPut.get(5, TimeUnit.SECONDS)
+                }
+                menu.onClick(player, voiceClick(dialog, "Party voice"))
+                val rejected = platform.shown.takeNext().second
+                assertEquals("On - click to turn off", voiceIndicator(rejected, "Party voice"))
+                assertTrue(
+                    "could not be saved right now" in plain.serialize(player.errors.takeNext())
+                )
+                menu.open(player, SettingsMenu.Tab.CHAT)
+                assertTrue(
+                    "cannot be loaded right now" in plain.serialize(player.errors.takeNext())
+                )
+            } finally {
+                release.complete(Unit)
+            }
+            repeat(8) { index ->
+                assertEquals(
+                    player.id to VoicePreferences(index % 2 == 1, true),
+                    backend.voiceWrites.takeNext(),
+                )
+            }
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            val stored = platform.shown.takeNext().second
+            assertEquals("On - click to turn off", voiceIndicator(stored, "Party voice"))
+            assertTrue(backend.voiceWrites.isEmpty())
+        }
+    }
+
+    @Test
+    fun `voice integration runs outside the game scheduler`() {
+        val player = TestPlayer()
+        val onOwner = LinkedBlockingQueue<Boolean>()
+        withMenu(
+            voice = { platform ->
+                object : ConnectionVoiceSettings {
+                    override fun status(player: UUID): VoiceStatus {
+                        onOwner.add(platform.inOwner.get())
+                        return VoiceStatus(true, null)
+                    }
+
+                    override fun preferencesChanged(
+                        connection: Audience,
+                        preferences: VoicePreferences,
+                    ) {
+                        onOwner.add(platform.inOwner.get() || connection !== player)
+                    }
+                }
+            }
+        ) { menu, platform, _ ->
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            val dialog = platform.shown.takeNext().second
+            menu.onClick(player, voiceClick(dialog, "Party voice"))
+            assertEquals(listOf(false, false), List(2) { onOwner.takeNext() })
+        }
+    }
+
+    @Test
+    fun `a committed old connection write cannot invoke the voice hook for its replacement`() {
+        val old = TestPlayer()
+        val replacement = TestPlayer(old.id)
+        val heldWrite = CompletableFuture<Unit>()
+        val release = CompletableFuture<Unit>()
+        val callbacks = LinkedBlockingQueue<VoicePreferences>()
+        withMenu(
+            voice = {
+                object : ConnectionVoiceSettings {
+                    override fun status(player: UUID) = VoiceStatus(true, null)
+
+                    override fun preferencesChanged(
+                        connection: Audience,
+                        preferences: VoicePreferences,
+                    ) {
+                        callbacks.add(preferences)
+                    }
+                }
+            }
+        ) { menu, platform, backend ->
+            backend.allowVoiceWrite = { _, _ ->
+                heldWrite.complete(Unit)
+                release.get(5, TimeUnit.SECONDS)
+                true
+            }
+            platform.connections[old.id] = old
+            menu.open(old, SettingsMenu.Tab.CHAT)
+            menu.onClick(old, voiceClick(platform.shown.takeNext().second, "Party voice"))
+            platform.shown.takeNext()
+            heldWrite.get(5, TimeUnit.SECONDS)
+            platform.connections[old.id] = replacement
+            menu.forget(old)
+            menu.open(replacement, SettingsMenu.Tab.CHAT)
+            release.complete(Unit)
+            val (owner, dialog) = platform.shown.takeNext()
+            assertEquals(replacement, owner)
+            assertEquals("Off - click to turn on", voiceIndicator(dialog, "Party voice"))
+            assertTrue(callbacks.isEmpty())
+        }
+    }
+
+    @Test
+    fun `replacement after entering voice application cannot receive an old setting`() {
+        val old = TestPlayer()
+        val replacement = TestPlayer(old.id)
+        val entered = CompletableFuture<Unit>()
+        val release = CompletableFuture<Unit>()
+        val applied = LinkedBlockingQueue<TestPlayer>()
+        withMenu(
+            voice = { platform ->
+                object : ConnectionVoiceSettings {
+                    override fun status(player: UUID) = VoiceStatus(true, null)
+
+                    override fun preferencesChanged(player: UUID, preferences: VoicePreferences) =
+                        applyVoice(player, null)
+
+                    override fun preferencesChanged(
+                        connection: Audience,
+                        preferences: VoicePreferences,
+                    ) = applyVoice((connection as TestPlayer).id, connection)
+
+                    private fun applyVoice(player: UUID, owner: TestPlayer?) {
+                        entered.complete(Unit)
+                        release.get(5, TimeUnit.SECONDS)
+                        platform.connections.computeIfPresent(player) { _, current ->
+                            if (owner == null || owner === current) applied.add(current)
+                            current
+                        }
+                    }
+                }
+            }
+        ) { menu, platform, _ ->
+            platform.connections[old.id] = old
+            try {
+                menu.open(old, SettingsMenu.Tab.CHAT)
+                menu.onClick(old, voiceClick(platform.shown.takeNext().second, "Party voice"))
+                platform.shown.takeNext()
+                entered.get(5, TimeUnit.SECONDS)
+                platform.connections[old.id] = replacement
+                menu.forget(old)
+                menu.open(replacement, SettingsMenu.Tab.CHAT)
+            } finally {
+                release.complete(Unit)
+            }
+            assertEquals(replacement, platform.shown.takeNext().first)
+            assertTrue(applied.isEmpty(), "The old Voice save reached the replacement connection")
+        }
+    }
+
+    @Test
+    fun `legacy voice settings retain storage and status without a UUID only live update`() {
+        val player = TestPlayer()
+        val statuses = LinkedBlockingQueue<UUID>()
+        val legacyCalls = LinkedBlockingQueue<VoicePreferences>()
+        withMenu(
+            voice = {
+                object : VoiceSettings {
+                    override fun status(player: UUID): VoiceStatus {
+                        statuses.add(player)
+                        return VoiceStatus(true, null)
+                    }
+
+                    override fun preferencesChanged(player: UUID, preferences: VoicePreferences) {
+                        legacyCalls.add(preferences)
+                    }
+                }
+            }
+        ) { menu, platform, _ ->
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            val original = platform.shown.takeNext().second
+            assertEquals(player.id, statuses.takeNext())
+            menu.onClick(player, voiceClick(original, "Party voice"))
+            platform.shown.takeNext()
+            menu.open(player, SettingsMenu.Tab.CHAT)
+            val stored = platform.shown.takeNext().second
+            assertEquals(player.id, statuses.takeNext())
+            assertEquals("Off - click to turn on", voiceIndicator(stored, "Party voice"))
+            assertTrue(legacyCalls.isEmpty())
+        }
+    }
+
+    private fun voiceClick(dialog: SettingsDialog, title: String): Key =
+        (voiceRow(dialog, title).clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
+
+    private fun voiceIndicator(dialog: SettingsDialog, title: String): String =
+        plain
+            .serialize(voiceRow(dialog, title).hoverEvent()!!.value() as Component)
+            .lineSequence()
+            .last()
+
+    private fun voiceRow(dialog: SettingsDialog, title: String): Component {
+        fun nodes(component: Component): Sequence<Component> = sequence {
+            yield(component)
+            component.children().forEach { yieldAll(nodes(it)) }
+        }
+        return nodes(dialog.body).first {
+            val tooltip = it.hoverEvent()?.value() as? Component
+            it.clickEvent() != null &&
+                tooltip != null &&
+                plain
+                    .serialize(tooltip)
+                    .startsWith(
+                        if (title == "Party voice") "Automatically join"
+                        else "Show your voice above"
+                    )
+        }
+    }
+
+    private class TestPlayer(val id: UUID = UUID.randomUUID()) : Audience {
+        val errors = LinkedBlockingQueue<Component>()
+
+        override fun sendMessage(message: Component) {
+            errors.add(message)
+        }
+    }
+
+    private class TestPlatform : SettingsPlatform<TestPlayer> {
+        val shown = LinkedBlockingQueue<Pair<TestPlayer, SettingsDialog>>()
+
+        override fun id(player: TestPlayer) = player.id
+
+        val connections = ConcurrentHashMap<UUID, TestPlayer>()
+        val ownerActions = LinkedBlockingQueue<() -> Unit>()
+        @Volatile var deferOwnerActions = false
+        val inOwner = ThreadLocal.withInitial { false }
+
+        override fun isCurrent(player: TestPlayer) = (connections[player.id] ?: player) === player
+
+        override fun dispatch(player: TestPlayer, action: () -> Unit) {
+            val onOwner = {
+                synchronized(this) {
+                    inOwner.set(true)
+                    try {
+                        action()
+                    } finally {
+                        inOwner.remove()
+                    }
+                }
+            }
+            if (deferOwnerActions) ownerActions.add(onOwner) else onOwner()
+        }
+
+        override fun show(player: TestPlayer, dialog: SettingsDialog) {
+            shown.add(player to dialog)
+        }
+
+        override fun close(player: TestPlayer) {}
+
+        override fun sendPluginMessage(player: TestPlayer, channel: String, message: ByteArray) {}
+    }
+
+    private class TestBackend : AutoCloseable {
+        private val executor = Executors.newCachedThreadPool()
+        @Volatile var beforeLocaleResponse: (UUID) -> Unit = {}
+        @Volatile var localeFor: (UUID) -> String = { "en" }
+        @Volatile var allowVoiceWrite: (UUID, VoicePreferences) -> Boolean = { _, _ -> true }
+        val voices = ConcurrentHashMap<UUID, VoicePreferences>()
+        val voiceWrites = LinkedBlockingQueue<Pair<UUID, VoicePreferences>>()
+        private val server =
+            HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+                executor = this@TestBackend.executor
+                createContext("/") { exchange ->
+                    val path = exchange.requestURI.path
+                    val id = UUID.fromString(path.substringAfter("/players/").substringBefore('/'))
+                    var status = 200
+                    val body =
+                        when {
+                            path.endsWith("/locale") -> {
+                                val locale = localeFor(id)
+                                beforeLocaleResponse(id)
+                                """{"locale":"$locale"}"""
+                            }
+                            path.endsWith("/region") -> """{"region":null}"""
+                            path.endsWith("/voice/settings") -> {
+                                if (exchange.requestMethod == "PUT") {
+                                    val json =
+                                        JsonParser.parseReader(exchange.requestBody.reader())
+                                            .asJsonObject
+                                    val value =
+                                        VoicePreferences(
+                                            json.get("partyVoice").asBoolean,
+                                            json.get("hints").asBoolean,
+                                        )
+                                    voiceWrites.add(id to value)
+                                    if (allowVoiceWrite(id, value)) voices[id] = value
+                                    else status = 500
+                                }
+                                val value = voices[id] ?: VoicePreferences(true, true)
+                                """{"partyVoice":${value.partyVoice},"hints":${value.hints}}"""
+                            }
+                            else -> """{"enabled":true}"""
+                        }.toByteArray()
+                    exchange.sendResponseHeaders(status, body.size.toLong())
+                    exchange.responseBody.use { it.write(body) }
+                }
+                start()
+            }
+
+        val url: String
+            get() = "http://127.0.0.1:${server.address.port}"
+
+        override fun close() {
+            server.stop(0)
+            executor.shutdownNow()
+        }
+    }
+
+    private fun withMenu(
+        voice: (TestPlatform) -> VoiceSettings? = { null },
+        test: (SettingsMenu<TestPlayer>, TestPlatform, TestBackend) -> Unit,
+    ) {
+        val token = temporary.resolve("token")
+        Files.writeString(token, "test-workload-token")
+        val platform = TestPlatform()
+        TestBackend().use { backend ->
+            SettingsMenu(
+                    platform,
+                    PlayerSettingsClient(backend.url, backend.url, token),
+                    messages,
+                    voiceChat = { voice(platform) },
+                )
+                .use { menu -> test(menu, platform, backend) }
+        }
+    }
+
+    private fun <T : Any> LinkedBlockingQueue<T>.takeNext(): T =
+        assertNotNull(poll(5, TimeUnit.SECONDS), "Expected settings event was not delivered")
+
     private companion object {
+        val plain = PlainTextComponentSerializer.plainText()
         val VOICE_STATES =
             listOf(
                 null,

@@ -10,59 +10,117 @@ import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier
 import gg.grounds.locale.PlayerLocaleCache
 import gg.grounds.locale.SupportedLanguages
+import gg.grounds.player.presence.StoredPlayerLocale
 import gg.grounds.presence.PlayerPresenceService
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Seeds the [PlayerLocaleCache] from the player's stored preference on join, and clears it on
- * disconnect. Both run off the event thread — the join path makes a call to service-player, and a
- * language lookup must never hold up a login (a failure just leaves the client locale in effect).
+ * disconnect. Reads from service-player run asynchronously and belong to the connection that
+ * started them.
  *
  * A backend that changed the preference itself (the lobby's `/settings`) says so with an empty
- * plugin message on [CHANNEL]. The message is a nudge, not a value: the language is read again from
- * service-player and applied like at join, effective locale included, so a backend cannot set
- * anything the store does not hold, and a client — which can send any plugin message it likes — is
- * ignored outright.
+ * plugin message on [CHANNEL]. The proxy reads the current value from service-player. The client
+ * cannot initiate a refresh.
  */
 class LocaleConnectionListener(
     private val cache: PlayerLocaleCache,
     private val presence: PlayerPresenceService,
-) {
+    activeReads: Int = 4,
+    pendingReads: Int = 128,
+    readBudgetMillis: Long = 2_000,
+    private val armTimeout: (CompletableFuture<*>, Long) -> Unit = { result, remaining ->
+        result.orTimeout(remaining, TimeUnit.NANOSECONDS)
+    },
+) : AutoCloseable {
+    private val readBudgetNanos = TimeUnit.MILLISECONDS.toNanos(readBudgetMillis)
+    private val workers =
+        ThreadPoolExecutor(
+            activeReads,
+            activeReads,
+            0,
+            TimeUnit.SECONDS,
+            ArrayBlockingQueue(pendingReads),
+            Thread.ofPlatform().daemon().name("grounds-player-locale-read-", 0).factory(),
+        )
+
     @Subscribe
-    fun onPostLogin(event: PostLoginEvent): EventTask {
+    fun onPostLogin(event: PostLoginEvent): EventTask? {
         val player = event.player
-        return EventTask.async {
-            val tag = presence.getLocale(player.uniqueId) ?: return@async
-            applyStored(cache, player, tag)
-        }
+        if (!cache.register(player)) return null
+        return readStored(player, backendRefresh = false)?.let(EventTask::resumeWhenComplete)
     }
 
     @Subscribe
     fun onPluginMessage(event: PluginMessageEvent): EventTask? {
         if (event.identifier != CHANNEL) return null
-        // never forward it to the client, whoever sent it
         event.result = PluginMessageEvent.ForwardResult.handled()
         val player = (event.source as? ServerConnection)?.player ?: return null
-        return EventTask.async { applyStored(cache, player, presence.getLocale(player.uniqueId)) }
+        return readStored(player, backendRefresh = true)?.let(EventTask::resumeWhenComplete)
     }
 
     @Subscribe
-    fun onDisconnect(event: DisconnectEvent): EventTask {
-        val playerId = event.player.uniqueId
-        return EventTask.async { cache.remove(playerId) }
+    fun onDisconnect(event: DisconnectEvent) {
+        cache.remove(event.player)
+    }
+
+    internal fun refreshAfterWrite(player: Player): CompletableFuture<Unit>? =
+        readStored(player, backendRefresh = true)
+
+    private fun readStored(player: Player, backendRefresh: Boolean): CompletableFuture<Unit>? {
+        val start = System.nanoTime()
+        val (read, result, work) =
+            synchronized(workers) {
+                if (workers.isShutdown) return null
+                val read =
+                    cache.beginRefresh(
+                        player,
+                        readerAvailable = workers.queue.remainingCapacity() > 0,
+                        deferWhileWriting = backendRefresh,
+                    ) ?: return null
+                val result = CompletableFuture<StoredPlayerLocale?>()
+                val work = Runnable {
+                    if (!result.isDone && hasTimeRemaining(start) && cache.isPending(read)) {
+                        result.complete(presence.readLocale(player.uniqueId))
+                    } else {
+                        result.complete(null)
+                    }
+                }
+                workers.execute(work)
+                Triple(read, result, work)
+            }
+        val remaining = (readBudgetNanos - (System.nanoTime() - start)).coerceAtLeast(0)
+        val completed =
+            result.handle { locale, failure ->
+                if (
+                    failure == null &&
+                        locale != null &&
+                        !workers.isShutdown &&
+                        hasTimeRemaining(start) &&
+                        (locale.tag != null || backendRefresh)
+                ) {
+                    cache.applyRead(read, locale.tag?.let(SupportedLanguages::parse))
+                } else {
+                    cache.discardRead(read)
+                }
+                if (failure != null) workers.remove(work)
+                Unit
+            }
+        armTimeout(result, remaining)
+        return completed
+    }
+
+    private fun hasTimeRemaining(start: Long): Boolean = System.nanoTime() - start < readBudgetNanos
+
+    override fun close() {
+        synchronized(workers) { workers.shutdown() }
     }
 
     companion object {
         val CHANNEL: MinecraftChannelIdentifier =
             MinecraftChannelIdentifier.create("grounds", "locale")
-
-        /**
-         * The stored preference [tag], or none: a cleared or unsupported tag makes the player
-         * follow their client again. A lookup that failed reads as none too; the next refresh or
-         * login puts it right.
-         */
-        fun applyStored(cache: PlayerLocaleCache, player: Player, tag: String?) {
-            val locale = tag?.let(SupportedLanguages::parse)
-            if (locale != null) cache.choose(player, locale) else cache.followClient(player)
-        }
     }
 }

@@ -3,11 +3,13 @@ package gg.grounds.player.settings
 import gg.grounds.i18n.Prefix
 import gg.grounds.i18n.SystemMessageRenderer
 import gg.grounds.i18n.Translations
+import gg.grounds.player.settings.PlayerSettingsClient.Flag
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.Executor
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.sound.Sound
@@ -46,43 +48,64 @@ class SettingsMenu<P : Audience>(
 ) : AutoCloseable {
     private val logger = LoggerFactory.getLogger(SettingsMenu::class.java)
 
-    // One thread: settings change a few times per session, and a pool would only add ways for a
-    // slow service to eat memory. It also keeps a player's writes in click order.
-    private val requests =
-        Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "player-settings").apply { isDaemon = true }
-        }
-
+    private val requests = PlayerSettingsWorkQueue()
     private val tokens = ClickTokens()
-    private val states = ConcurrentHashMap<UUID, State>()
+    private val sessions = ConcurrentHashMap<UUID, Session<P>>()
+    @Volatile private var closed = false
+
+    private class Session<P>(val player: P, val id: UUID) {
+        val tokenOwner: UUID = UUID.randomUUID()
+        @Volatile var read: Read? = null
+        var state: State? = null
+    }
+
+    private class Read(var tab: Tab)
+
+    internal class Change<T>(val value: T)
+
+    internal class Setting<T>(var confirmed: T) {
+        val pending = ArrayDeque<Change<T>>()
+        val value: T
+            get() = pending.lastOrNull().let { if (it == null) confirmed else it.value }
+    }
 
     internal class State(
-        var language: Int,
-        /**
-         * null = nearest; otherwise the stored code, which need not be a continent the map knows.
-         */
-        var region: String?,
-        var friendRequests: Boolean,
-        var privateMessages: Boolean,
+        language: Int,
+        region: String?,
+        friendRequests: Boolean,
+        privateMessages: Boolean,
         var tab: Tab = Tab.GENERAL,
         /** Region codes that were up when the menu opened, for the region tab's tooltips. */
         val live: Set<String> = emptySet(),
         /** Preview toggles of the tabs that have no backend yet; kept for this menu only. */
         val previews: MutableMap<Preview, Boolean> =
             Preview.entries.associateWith { true }.toMutableMap(),
-        var globalChat: Boolean = true,
-        var voice: VoicePreferences = VoicePreferences(partyVoice = true, hints = true),
+        globalChat: Boolean = true,
+        voice: VoicePreferences = VoicePreferences(partyVoice = true, hints = true),
         /** The player's voice when the menu opened; null when this server has no voice chat. */
         val voiceStatus: VoiceStatus? = null,
-        var mentionSounds: Boolean = true,
-        @Volatile var sidebar: Boolean = true,
-        val alerts: MutableMap<Alert, Boolean> =
-            ConcurrentHashMap(Alert.entries.associateWith { true }),
+        mentionSounds: Boolean = true,
+        sidebar: Boolean = true,
+        alerts: Map<Alert, Boolean> = Alert.entries.associateWith { true },
     ) {
-        val confirmedAlerts = ConcurrentHashMap(alerts)
-        val alertRevisions = ConcurrentHashMap<Alert, Long>()
-        @Volatile var sidebarRevision: Long = 0
-        @Volatile var confirmedSidebar: Boolean = sidebar
+        val language = Setting(language)
+        val region = Setting(region)
+        val partyVoice = Setting(voice.partyVoice)
+        val voiceHints = Setting(voice.hints)
+        val voice
+            get() = VoicePreferences(partyVoice.value, voiceHints.value)
+
+        val flags =
+            mapOf(
+                Flag.FRIEND_REQUESTS to Setting(friendRequests),
+                Flag.PRIVATE_MESSAGES to Setting(privateMessages),
+                Flag.GLOBAL_CHAT to Setting(globalChat),
+                Flag.MENTION_SOUNDS to Setting(mentionSounds),
+                Flag.SIDEBAR to Setting(sidebar),
+            ) +
+                alerts
+                    .mapKeys { (alert, _) -> alert.flag }
+                    .mapValues { (_, value) -> Setting(value) }
     }
 
     /**
@@ -127,283 +150,343 @@ class SettingsMenu<P : Audience>(
     }
 
     internal enum class Alert(
-        val path: String,
+        val flag: Flag,
         val title: SettingsMessage,
         val hint: SettingsMessage,
     ) {
         FRIEND_ALERTS(
-            "friend-alerts",
+            Flag.FRIEND_ALERTS,
             SettingsMessage.SETTINGS_FRIEND_ALERTS,
             SettingsMessage.SETTINGS_FRIEND_ALERTS_HINT,
         ),
         PARTY_INVITES(
-            "party-invites",
+            Flag.PARTY_INVITES,
             SettingsMessage.SETTINGS_PARTY_INVITES,
             SettingsMessage.SETTINGS_PARTY_INVITES_HINT,
         ),
         MATCH_SOUND(
-            "match-sounds",
+            Flag.MATCH_SOUND,
             SettingsMessage.SETTINGS_MATCH_SOUND,
             SettingsMessage.SETTINGS_MATCH_SOUND_HINT,
         );
 
-        val key: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/$path")
+        val key: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/${flag.path}")
     }
 
-    fun open(player: P, tab: Tab = Tab.GENERAL) {
-        val id = platform.id(player)
-        CompletableFuture.supplyAsync(
-                {
-                    State(
-                        language = languageIndex(client.locale(id)),
-                        region = client.region(id),
-                        friendRequests = client.friendRequestsEnabled(id),
-                        privateMessages = client.privateMessagesEnabled(id),
-                        tab = tab,
-                        live = liveRegions().map { it.lowercase() }.toSet(),
-                        globalChat = client.globalChatEnabled(id),
-                        mentionSounds = client.mentionSoundsEnabled(id),
-                        alerts =
-                            ConcurrentHashMap(
-                                Alert.entries.associateWith { client.alertEnabled(id, it.path) }
-                            ),
-                        sidebar = client.sidebarEnabled(id),
-                        voice = client.voicePreferences(id),
-                        voiceStatus = voiceChat()?.status(id),
-                    )
-                },
-                requests,
-            )
-            .whenComplete { state, error ->
-                if (error != null) {
-                    logger.warn("Settings for {} could not be read", id, error)
-                    messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
-                    return@whenComplete
-                }
-                states[id] = state
-                show(player, state)
+    fun open(player: P, tab: Tab = Tab.GENERAL) =
+        onOwner(player) {
+            val id = platform.id(player)
+            val session =
+                sessions.compute(id) { _, prior ->
+                    if (prior?.player === player) prior
+                    else {
+                        prior?.let { tokens.forget(it.tokenOwner) }
+                        Session(player, id)
+                    }
+                } ?: return@onOwner
+            session.read?.let {
+                it.tab = tab
+                return@onOwner
             }
+            val read = Read(tab)
+            session.read = read
+            val result =
+                requests.submit(id) { worker ->
+                    load(id, worker) { registered(session) && session.read === read }
+                }
+            if (result == null) {
+                session.read = null
+                messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
+                return@onOwner
+            }
+            result.whenComplete { state, failure ->
+                if (session.read !== read) return@whenComplete
+                onSession(session) {
+                    if (session.read !== read) return@onSession
+                    session.read = null
+                    if (failure != null) {
+                        logger.warn("Failed to load settings (playerId={})", id, failure)
+                        messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
+                    } else {
+                        state.tab = read.tab
+                        session.state = state
+                        show(session, state)
+                    }
+                }
+            }
+        }
+
+    private fun load(id: UUID, worker: Executor, current: () -> Boolean): CompletableFuture<State> {
+        fun <T> read(request: PlayerSettingsClient.Request<T>): CompletableFuture<T> =
+            if (current()) client.sendAsync(request, worker)
+            else CompletableFuture.failedFuture(CancellationException())
+
+        return read(client.readLocale(id)).thenCompose { locale ->
+            read(client.readRegion(id)).thenCompose { region ->
+                var flags = CompletableFuture.completedFuture(mutableMapOf<Flag, Boolean>())
+                for (flag in Flag.entries) {
+                    flags =
+                        flags.thenCompose { values ->
+                            read(client.readFlag(id, flag)).thenApply { value ->
+                                values.apply { put(flag, value) }
+                            }
+                        }
+                }
+                flags.thenCompose { values ->
+                    read(client.readVoice(id))
+                        .thenApplyAsync(
+                            { voice ->
+                                if (!current()) throw CancellationException()
+                                State(
+                                    language = languageIndex(locale),
+                                    region = region,
+                                    friendRequests = values.getValue(Flag.FRIEND_REQUESTS),
+                                    privateMessages = values.getValue(Flag.PRIVATE_MESSAGES),
+                                    live = liveRegions().map { it.lowercase() }.toSet(),
+                                    globalChat = values.getValue(Flag.GLOBAL_CHAT),
+                                    mentionSounds = values.getValue(Flag.MENTION_SOUNDS),
+                                    sidebar = values.getValue(Flag.SIDEBAR),
+                                    alerts =
+                                        Alert.entries.associateWith { values.getValue(it.flag) },
+                                    voice = voice,
+                                    voiceStatus = voiceChat()?.status(id),
+                                )
+                            },
+                            worker,
+                        )
+                }
+            }
+        }
     }
 
-    /**
-     * Handles a custom click. Returns false for keys that are not this menu's, so other handlers
-     * can have them.
-     */
+    /** Handles a custom click. Other handlers can claim keys outside this menu. */
     fun onClick(player: P, key: Key): Boolean {
-        val id = platform.id(player)
-        if (key == CLOSE) {
-            forget(id)
-            platform.close(player)
-            return true
+        if (key != CLOSE && !tokens.owns(key)) return false
+        onOwner(player) {
+            val session =
+                sessions[platform.id(player)]?.takeIf { it.player === player } ?: return@onOwner
+            if (key == CLOSE) {
+                session.read = null
+                session.state = null
+                tokens.forget(session.tokenOwner)
+                platform.close(player)
+                return@onOwner
+            }
+            val action = tokens.consume(session.tokenOwner, key) ?: return@onOwner
+            val state = session.state ?: return@onOwner
+            // A click on the visible dialog takes precedence over a pending refresh of that dialog.
+            session.read = null
+            runCatching { player.playSound(CLICK_SOUND) }
+            handleAction(session, state, action)
         }
-        if (!tokens.owns(key)) return false
-        // a stale (double click, outdated dialog), foreign or forged token resolves to nothing
-        val action = tokens.consume(id, key) ?: return true
-        val state = states[id] ?: return true
-        // Body links have no native button sound. Feedback belongs to accepted clicks only;
-        // the vanilla Done button already plays its own sound on the client.
-        runCatching { player.playSound(CLICK_SOUND) }
+        return true
+    }
+
+    private fun handleAction(session: Session<P>, state: State, action: Key) {
+        val player = session.player
+        val id = session.id
         when (action) {
             LANGUAGE_PREVIOUS,
             LANGUAGE_NEXT -> {
-                val before = state.language
-                state.language = step(before, LANGUAGES.size, action == LANGUAGE_NEXT)
-                val code = LANGUAGES[state.language].code
+                val language = step(state.language.value, LANGUAGES.size, action == LANGUAGE_NEXT)
+                val code = LANGUAGES[language].code
                 save(
-                    player,
+                    session,
                     state,
-                    { client.setLocale(id, code) },
-                    afterCommit = {
-                        notifySaved(player, "local language") { onLanguageSaved(player, code) }
-                        // The proxy rereads storage; a failed nudge must not undo the committed
-                        // PUT.
-                        notifySaved(player, "proxy language") {
-                            platform.sendPluginMessage(player, LOCALE_CHANNEL, ByteArray(0))
-                        }
-                        notifySaved(player, "language menu") {
-                            if (states[id] === state) show(player, state)
-                        }
-                    },
+                    state.language,
+                    language,
+                    { client.sendAsync(client.writeLocale(id, code), it) },
                 ) {
-                    state.language = before
+                    notifySaved(session, "local language") { onLanguageSaved(player, code) }
+                    notifySaved(session, "proxy language") {
+                        platform.sendPluginMessage(player, LOCALE_CHANNEL, ByteArray(0))
+                    }
+                    // The player's effective locale may have changed, even when they followed the
+                    // client.
+                    if (session.state === state) show(session, state)
                 }
             }
             RegionTab.AUTOMATIC,
             in RegionTab.PICKS -> {
-                val before = state.region
                 val region = RegionTab.PICKS[action]?.code
-                if (region != before) {
-                    state.region = region
-                    save(player, state, { client.setRegion(id, region) }) { state.region = before }
-                }
+                if (region == state.region.value) show(session, state)
+                else
+                    save(
+                        session,
+                        state,
+                        state.region,
+                        region,
+                        { client.sendAsync(client.writeRegion(id, region), it) },
+                    )
             }
-            FRIEND_REQUESTS -> {
-                val enabled = !state.friendRequests
-                state.friendRequests = enabled
-                save(player, state, { client.setFriendRequestsEnabled(id, enabled) }) {
-                    state.friendRequests = !enabled
-                }
-            }
-            PRIVATE_MESSAGES -> {
-                val enabled = !state.privateMessages
-                state.privateMessages = enabled
-                save(player, state, { client.setPrivateMessagesEnabled(id, enabled) }) {
-                    state.privateMessages = !enabled
-                }
-            }
-            GLOBAL_CHAT -> {
-                val enabled = !state.globalChat
-                state.globalChat = enabled
+            in FLAG_ACTIONS -> {
+                val flag = FLAG_ACTIONS.getValue(action)
+                val setting = state.flags.getValue(flag)
+                val enabled = !setting.value
                 save(
-                    player,
+                    session,
                     state,
-                    {
-                        client.setGlobalChatEnabled(id, enabled)
-                        // the proxy cached the setting at join; nudge it to read it again
-                        platform.sendPluginMessage(player, CHAT_SETTINGS_CHANNEL, ByteArray(0))
-                    },
+                    setting,
+                    enabled,
+                    { client.sendAsync(client.writeFlag(id, flag, enabled), it) },
                 ) {
-                    state.globalChat = !enabled
-                }
-            }
-            SIDEBAR -> {
-                val before = state.sidebar
-                val enabled = !before
-                val revision = ++state.sidebarRevision
-                state.sidebar = enabled
-                save(
-                    player,
-                    state,
-                    {
-                        client.setSidebarEnabled(id, enabled)
-                        state.confirmedSidebar = enabled
-                        // The backend owns the concrete player; service invalidation also reaches
-                        // a replacement connection if this write finishes after a server move.
-                        runCatching { onSidebarSaved(player, enabled) }
-                    },
-                ) {
-                    if (state.sidebarRevision == revision) state.sidebar = state.confirmedSidebar
-                }
-            }
-            MENTION_SOUNDS -> {
-                val enabled = !state.mentionSounds
-                state.mentionSounds = enabled
-                save(
-                    player,
-                    state,
-                    {
-                        client.setMentionSoundsEnabled(id, enabled)
-                        platform.sendPluginMessage(player, CHAT_SETTINGS_CHANNEL, ByteArray(0))
-                    },
-                ) {
-                    state.mentionSounds = !enabled
-                }
-            }
-            in Alert.entries.map { it.key } -> {
-                val alert = Alert.entries.first { it.key == action }
-                val enabled = !(state.alerts[alert] ?: true)
-                val revision = (state.alertRevisions[alert] ?: 0L) + 1
-                state.alertRevisions[alert] = revision
-                state.alerts[alert] = enabled
-                save(
-                    player,
-                    state,
-                    {
-                        client.setAlertEnabled(id, alert.path, enabled)
-                        state.confirmedAlerts[alert] = enabled
-                    },
-                ) {
-                    if (state.alertRevisions[alert] == revision) {
-                        state.alerts[alert] = state.confirmedAlerts[alert] ?: true
+                    when (flag) {
+                        Flag.GLOBAL_CHAT,
+                        Flag.MENTION_SOUNDS ->
+                            notifySaved(session, "proxy chat settings") {
+                                platform.sendPluginMessage(
+                                    player,
+                                    CHAT_SETTINGS_CHANNEL,
+                                    ByteArray(0),
+                                )
+                            }
+                        Flag.SIDEBAR ->
+                            notifySaved(session, "local sidebar") {
+                                onSidebarSaved(player, enabled)
+                            }
+                        else -> Unit
                     }
                 }
             }
             PARTY_VOICE,
             VOICE_HINTS -> {
-                val before = state.voice
-                val after =
-                    if (action == PARTY_VOICE) before.copy(partyVoice = !before.partyVoice)
-                    else before.copy(hints = !before.hints)
-                state.voice = after
+                val party = action == PARTY_VOICE
+                val setting = if (party) state.partyVoice else state.voiceHints
+                val enabled = !setting.value
                 save(
-                    player,
+                    session,
                     state,
-                    {
-                        client.setVoicePreferences(id, after)
-                        // plugin-voice reads them at join; this server's applies them now
-                        voiceChat()?.preferencesChanged(id, after)
+                    setting,
+                    enabled,
+                    { worker ->
+                        // Merge only this click into the stored pair. Read after earlier writes,
+                        // including those that failed.
+                        client.sendAsync(client.readVoice(id), worker).thenCompose { current ->
+                            val merged =
+                                if (party) current.copy(partyVoice = enabled)
+                                else current.copy(hints = enabled)
+                            client
+                                .sendAsync(client.writeVoice(id, merged), worker)
+                                .thenApplyAsync(
+                                    {
+                                        // Voice reconciliation may publish NATS presence. Keep it
+                                        // on the
+                                        // worker, with the same exact-owner check as the game
+                                        // callbacks.
+                                        notifySaved(session, "local voice preferences") {
+                                            (voiceChat() as? ConnectionVoiceSettings)
+                                                ?.preferencesChanged(player, merged)
+                                        }
+                                        merged
+                                    },
+                                    worker,
+                                )
+                        }
                     },
-                ) {
-                    state.voice = before
+                ) { committed ->
+                    val previous = state.voice
+                    state.partyVoice.confirmed = committed.partyVoice
+                    state.voiceHints.confirmed = committed.hints
+                    if (session.state === state && state.voice != previous) show(session, state)
                 }
             }
             else -> {
                 Tab.entries.firstOrNull { it.key == action }?.let { state.tab = it }
-                // only a preview of the open tab can be toggled; others are not on screen
                 state.tab.previews
                     .firstOrNull { it.key == action }
                     ?.let { state.previews[it] = !(state.previews[it] ?: true) }
+                show(session, state)
             }
         }
-        // Accepting the click consumed the shown dialog's tokens, so it is always replaced.
-        show(player, state)
-        return true
     }
 
-    fun forget(player: UUID) {
-        tokens.forget(player)
-        states.remove(player)
+    fun forget(player: P) {
+        sessions.computeIfPresent(platform.id(player)) { _, session ->
+            if (session.player !== player) session
+            else {
+                tokens.forget(session.tokenOwner)
+                null
+            }
+        }
     }
 
     override fun close() {
-        requests.shutdownNow()
+        closed = true
+        sessions.values.forEach { tokens.forget(it.tokenOwner) }
+        sessions.clear()
+        requests.close()
     }
 
-    private fun notifySaved(player: P, notification: String, action: () -> Unit) {
+    private fun registered(session: Session<P>): Boolean =
+        !closed && sessions[session.id] === session
+
+    private fun onOwner(player: P, action: () -> Unit) {
+        if (closed || !platform.isCurrent(player)) return
+        platform.dispatch(player) { if (!closed && platform.isCurrent(player)) action() }
+    }
+
+    private fun onSession(session: Session<P>, action: () -> Unit) {
+        if (!registered(session)) return
+        onOwner(session.player) { if (registered(session)) action() }
+    }
+
+    private fun notifySaved(session: Session<P>, notification: String, action: () -> Unit) {
+        if (!registered(session) || !platform.isCurrent(session.player)) return
         try {
             action()
         } catch (failure: Exception) {
             logger.warn(
-                "Stored setting notification failed (player={}, notification={})",
-                platform.id(player),
+                "Stored setting notification failed (playerId={}, notification={})",
+                session.id,
                 notification,
                 failure,
             )
         }
     }
 
-    private fun save(
-        player: P,
+    private fun <T, R> save(
+        session: Session<P>,
         state: State,
-        write: () -> Unit,
-        afterCommit: () -> Unit = {},
-        undo: () -> Unit,
+        setting: Setting<T>,
+        value: T,
+        write: (Executor) -> CompletableFuture<R>,
+        afterCommit: (R) -> Unit = {},
     ) {
-        CompletableFuture.runAsync(write, requests).whenComplete { _, error ->
-            if (error == null) {
-                afterCommit()
-                return@whenComplete
+        val result = requests.submit(session.id, write)
+        if (result == null) {
+            messages.send(session.player, SettingsMessage.SETTINGS_SAVE_BUSY)
+            show(session, state)
+            return
+        }
+        val change = Change(value)
+        setting.pending.addLast(change)
+        show(session, state)
+        result.whenComplete { committed, failure ->
+            onSession(session) {
+                setting.pending.remove(change)
+                if (failure == null) {
+                    setting.confirmed = value
+                    afterCommit(committed)
+                } else {
+                    logger.warn("Failed to save setting (playerId={})", session.id, failure)
+                    messages.send(session.player, SettingsMessage.SETTINGS_SAVE_FAILED)
+                    if (session.state === state) show(session, state)
+                }
             }
-            val id = platform.id(player)
-            logger.warn("A setting for {} could not be saved", id, error)
-            undo()
-            messages.send(player, SettingsMessage.SETTINGS_SAVE_FAILED)
-            // only while the menu is still open; a closed one stays closed
-            if (states[id] === state) show(player, state)
         }
     }
 
-    private fun show(player: P, state: State) {
-        // the language the menu has chosen, so a new choice shows straight away; else the client's
+    private fun show(session: Session<P>, state: State) {
+        val player = session.player
         val text =
             textFor(
                 messages,
-                LANGUAGES[state.language].code?.let(Locale::forLanguageTag)
+                LANGUAGES[state.language.value].code?.let(Locale::forLanguageTag)
                     ?: messages.localeOf(player),
             )
         platform.show(
             player,
-            dialog(layout(state, text), tokens.revision(platform.id(player)), text),
+            dialog(layout(state, text), tokens.revision(session.tokenOwner), text),
         )
     }
 
@@ -471,6 +554,14 @@ class SettingsMenu<P : Audience>(
         private val GLOBAL_CHAT: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/global-chat")
         private val PARTY_VOICE: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/party-voice")
         private val VOICE_HINTS: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/voice-hints")
+        private val FLAG_ACTIONS =
+            mapOf(
+                FRIEND_REQUESTS to Flag.FRIEND_REQUESTS,
+                PRIVATE_MESSAGES to Flag.PRIVATE_MESSAGES,
+                GLOBAL_CHAT to Flag.GLOBAL_CHAT,
+                MENTION_SOUNDS to Flag.MENTION_SOUNDS,
+                SIDEBAR to Flag.SIDEBAR,
+            ) + Alert.entries.associate { it.key to it.flag }
 
         /**
          * Extra body width beyond the canvas. The client wraps body text at less than the declared
@@ -524,7 +615,7 @@ class SettingsMenu<P : Audience>(
             section(c, text(state.tab.label), 9)
             when (state.tab) {
                 Tab.GENERAL -> general(c, state, text)
-                Tab.REGION -> RegionTab.draw(c, X, state.region, state.live, text)
+                Tab.REGION -> RegionTab.draw(c, X, state.region.value, state.live, text)
                 Tab.SOCIAL -> social(c, state, text)
                 Tab.CHAT -> {
                     toggleRow(
@@ -533,7 +624,7 @@ class SettingsMenu<P : Audience>(
                         title = text(SettingsMessage.SETTINGS_GLOBAL_CHAT),
                         description = text(SettingsMessage.SETTINGS_GLOBAL_CHAT_HINT),
                         text = text,
-                        on = state.globalChat,
+                        on = state.flags.getValue(Flag.GLOBAL_CHAT).value,
                         action = GLOBAL_CHAT,
                     )
                     toggleRow(
@@ -567,7 +658,7 @@ class SettingsMenu<P : Audience>(
                         title = text(SettingsMessage.SETTINGS_MENTION_SOUND),
                         description = text(SettingsMessage.SETTINGS_MENTION_SOUND_HINT),
                         text = text,
-                        on = state.mentionSounds,
+                        on = state.flags.getValue(Flag.MENTION_SOUNDS).value,
                         action = MENTION_SOUNDS,
                     )
                     previews(c, state, text, first = 5)
@@ -579,7 +670,7 @@ class SettingsMenu<P : Audience>(
                         title = text(SettingsMessage.SETTINGS_SIDEBAR),
                         description = text(SettingsMessage.SETTINGS_SIDEBAR_HINT),
                         text = text,
-                        on = state.sidebar,
+                        on = state.flags.getValue(Flag.SIDEBAR).value,
                         action = SIDEBAR,
                     )
                     previews(c, state, text, first = 1)
@@ -591,7 +682,7 @@ class SettingsMenu<P : Audience>(
                             ROW_Y + i * ROW_PITCH,
                             text(alert.title),
                             text(alert.hint),
-                            state.alerts[alert] ?: true,
+                            state.flags.getValue(alert.flag).value,
                             alert.key,
                             text,
                         )
@@ -651,7 +742,7 @@ class SettingsMenu<P : Audience>(
                 y = ROW_Y,
                 title = text(SettingsMessage.SETTINGS_LANGUAGE),
                 value =
-                    LANGUAGES[state.language].let {
+                    LANGUAGES[state.language.value].let {
                         if (it.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
                         else it.name
                     },
@@ -670,7 +761,7 @@ class SettingsMenu<P : Audience>(
                 title = text(SettingsMessage.SETTINGS_FRIEND_REQUESTS),
                 description = text(SettingsMessage.SETTINGS_FRIEND_REQUESTS_HINT),
                 text = text,
-                on = state.friendRequests,
+                on = state.flags.getValue(Flag.FRIEND_REQUESTS).value,
                 action = FRIEND_REQUESTS,
             )
             toggleRow(
@@ -679,7 +770,7 @@ class SettingsMenu<P : Audience>(
                 title = text(SettingsMessage.SETTINGS_PRIVATE_MESSAGES),
                 description = text(SettingsMessage.SETTINGS_PRIVATE_MESSAGES_HINT),
                 text = text,
-                on = state.privateMessages,
+                on = state.flags.getValue(Flag.PRIVATE_MESSAGES).value,
                 action = PRIVATE_MESSAGES,
             )
         }

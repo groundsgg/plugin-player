@@ -1,15 +1,16 @@
 package gg.grounds.locale
 
 import com.velocitypowered.api.proxy.Player
-import gg.grounds.locale.listener.LocaleConnectionListener
 import java.lang.reflect.Proxy
 import java.util.Locale
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PlayerLocaleCacheTest {
-    /** Just enough of a Player: an id, and a recorded effective locale. */
     private class FakePlayer(val id: UUID) {
         var effectiveLocale: Locale? = null
 
@@ -20,6 +21,7 @@ class PlayerLocaleCacheTest {
                 args ->
                 when (method.name) {
                     "getUniqueId" -> id
+                    "isActive" -> true
                     "setEffectiveLocale" -> {
                         effectiveLocale = args[0] as Locale?
                         null
@@ -46,33 +48,79 @@ class PlayerLocaleCacheTest {
     }
 
     @Test
-    fun followingTheClientAgainDropsTheChoiceAndTheEffectiveLocale() {
-        // the menu's "Client default" stores nothing; a stale effective locale would keep the old
-        // language for every relayed message until the next login
+    fun aStoredPreferenceCanBeClearedToFollowTheClient() {
         val cache = PlayerLocaleCache()
         val fake = FakePlayer(UUID.randomUUID())
-        cache.choose(fake.player, Locale.GERMAN)
+        assertTrue(cache.register(fake.player))
+        val initialRead = checkNotNull(cache.beginRefresh(fake.player))
 
-        cache.followClient(fake.player)
+        cache.applyRead(initialRead, Locale.GERMAN)
+        assertEquals(Locale.GERMAN, cache.get(fake.id))
+        assertEquals(Locale.GERMAN, fake.effectiveLocale)
 
-        assertEquals(null, cache.get(fake.id))
-        assertEquals(null, fake.effectiveLocale, "null makes Velocity use the client's locale")
+        val refresh = checkNotNull(cache.beginRefresh(fake.player))
+        cache.applyRead(refresh, null)
+
+        assertNull(cache.get(fake.id))
+        assertNull(fake.effectiveLocale, "null makes Velocity use the client's locale")
     }
 
     @Test
-    fun aRefreshAppliesTheStoredLanguageOrFallsBackToTheClient() {
+    fun aSupersededReadCannotChangeTheCurrentLocale() {
         val cache = PlayerLocaleCache()
         val fake = FakePlayer(UUID.randomUUID())
+        assertTrue(cache.register(fake.player))
+        val initialRead = checkNotNull(cache.beginRefresh(fake.player))
+        val refresh = checkNotNull(cache.beginRefresh(fake.player))
 
-        LocaleConnectionListener.applyStored(cache, fake.player, "de")
-        assertEquals(Locale.GERMAN.language, fake.effectiveLocale?.language)
+        cache.applyRead(refresh, Locale.FRENCH)
+        cache.applyRead(initialRead, Locale.GERMAN)
 
-        LocaleConnectionListener.applyStored(cache, fake.player, "xx")
-        assertEquals(null, fake.effectiveLocale, "an unsupported tag is no preference")
+        assertEquals(Locale.FRENCH, cache.get(fake.id))
+        assertEquals(Locale.FRENCH, fake.effectiveLocale)
+    }
 
-        LocaleConnectionListener.applyStored(cache, fake.player, "fr")
-        LocaleConnectionListener.applyStored(cache, fake.player, null)
-        assertEquals(null, cache.get(fake.id), "a cleared preference follows the client")
-        assertEquals(null, fake.effectiveLocale)
+    @Test
+    fun oldWriteCompletionCannotUnblockAReconnectedPlayersWrite() {
+        val cache = PlayerLocaleCache()
+        val previous = FakePlayer(UUID.randomUUID())
+        val current = FakePlayer(previous.id)
+        val previousWrite = checkNotNull(cache.choose(previous.player, Locale.GERMAN))
+        assertTrue(cache.register(current.player))
+        val currentWrite = checkNotNull(cache.choose(current.player, Locale.FRENCH))
+
+        cache.completeWrite(previousWrite)
+
+        assertNull(cache.beginRefresh(current.player))
+        assertEquals(Locale.FRENCH, cache.get(current.id))
+        assertEquals(Locale.FRENCH, current.effectiveLocale)
+
+        cache.completeWrite(currentWrite)
+        assertEquals(Locale.FRENCH, cache.get(current.id), "completion keeps the session choice")
+        val refresh = checkNotNull(cache.beginRefresh(current.player))
+        cache.applyRead(refresh, Locale.ENGLISH)
+        assertEquals(Locale.ENGLISH, current.effectiveLocale)
+    }
+
+    @Test
+    fun disconnectKeepsOnlyTheAcceptedWriteUntilCompletionOrReplacement() {
+        val cache = PlayerLocaleCache()
+        val previous = FakePlayer(UUID.randomUUID())
+        val detached = checkNotNull(cache.choose(previous.player, Locale.FRENCH))
+
+        cache.remove(previous.player)
+        assertNull(cache.get(previous.id))
+        assertTrue(cache.isPending(detached))
+
+        val replacement = FakePlayer(previous.id)
+        assertTrue(cache.register(replacement.player))
+        assertFalse(cache.isPending(detached))
+
+        val last = checkNotNull(cache.choose(replacement.player, Locale.ENGLISH))
+        cache.remove(replacement.player)
+        assertTrue(cache.isPending(last))
+        cache.completeWrite(last)
+        assertFalse(cache.isPending(last))
+        assertNull(cache.get(replacement.id))
     }
 }

@@ -65,16 +65,18 @@ class GroundsSettingsPaper : JavaPlugin(), Listener, SettingsPlatform<Player> {
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
-        menu?.forget(event.player.uniqueId)
+        menu?.forget(event.player)
     }
 
     override fun id(player: Player): UUID = player.uniqueId
 
-    override fun show(player: Player, dialog: SettingsDialog) {
-        // The menu answers from its request thread, and Paper builds a dialog from its registries:
-        // show it on the player's scheduler instead.
-        player.scheduler.run(this, { player.showDialog(dialog(dialog)) }, null)
+    override fun isCurrent(player: Player): Boolean = server.getPlayer(player.uniqueId) === player
+
+    override fun dispatch(player: Player, action: () -> Unit) {
+        player.scheduler.run(this, { action() }, null)
     }
+
+    override fun show(player: Player, dialog: SettingsDialog) = player.showDialog(dialog(dialog))
 
     override fun close(player: Player) = player.closeDialog()
 

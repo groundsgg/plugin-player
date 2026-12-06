@@ -10,6 +10,7 @@ import gg.grounds.player.presence.PlayerSessionInfo
 import gg.grounds.player.presence.ProxyPlayerCounts
 import gg.grounds.player.presence.ServerPlayerCounts
 import gg.grounds.player.presence.SessionHandoff
+import gg.grounds.player.presence.StoredPlayerLocale
 import java.net.InetSocketAddress
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -25,11 +26,14 @@ import tools.jackson.databind.json.JsonMapper
  * the transport.
  */
 class PlayerPresenceService : AutoCloseable {
+    @Volatile
+    internal var resolvedSessions: ResolvedSessionClient? = null
+        private set
+
     private var client: HttpPlayerPresenceClient? = null
     private val connections =
-        Collections.synchronizedMap(IdentityHashMap<Player, ConnectionLease>())
-    private val outboundTransfers =
-        Collections.newSetFromMap(Collections.synchronizedMap(IdentityHashMap<Player, Boolean>()))
+        Collections.synchronizedMap(IdentityHashMap<Player, OwnedConnection>())
+    private val outboundTransfers = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
     private val mapper = JsonMapper.builder().build()
 
     data class ConnectionLease(
@@ -37,6 +41,14 @@ class PlayerPresenceService : AutoCloseable {
         val sessionId: UUID,
         val leaseExpiresAtMillis: Long,
     )
+
+    private class OwnedConnection(var lease: ConnectionLease) {
+        // The service sets expiry before the claim/handoff reply arrives. Using only the
+        // remaining duration also caps renewals if the proxy is configured with a longer TTL.
+        val renewalWindowMillis =
+            (lease.leaseExpiresAtMillis - System.currentTimeMillis()).coerceAtLeast(0)
+        var exactExpiryMillis = lease.leaseExpiresAtMillis
+    }
 
     fun claim(player: Player, proxyId: String, region: String): ExactPlayerLoginResult {
         val sessionId = UUID.randomUUID()
@@ -46,7 +58,9 @@ class PlayerPresenceService : AutoCloseable {
             }
         if (result is ExactPlayerLoginResult.Accepted) {
             connections[player] =
-                ConnectionLease(player.uniqueId, sessionId, result.session.leaseExpiresAtMillis)
+                OwnedConnection(
+                    ConnectionLease(player.uniqueId, sessionId, result.session.leaseExpiresAtMillis)
+                )
         }
         return result
     }
@@ -79,19 +93,41 @@ class PlayerPresenceService : AutoCloseable {
         if (result is ExactPlayerLoginResult.Accepted) {
             val lease =
                 ConnectionLease(player.uniqueId, sessionId, result.session.leaseExpiresAtMillis)
-            synchronized(connections) {
-                if (player.isActive) connections[player] = lease else logoutExact(lease)
-            }
+            val recorded =
+                synchronized(connections) {
+                    if (!player.isActive) {
+                        false
+                    } else {
+                        connections[player] = OwnedConnection(lease)
+                        true
+                    }
+                }
+            if (!recorded) logoutExact(lease)
         }
         return result
     }
 
-    fun lease(player: Player): ConnectionLease? = connections[player]
+    fun lease(player: Player): ConnectionLease? =
+        synchronized(connections) { connections[player]?.lease }
 
-    fun remove(player: Player): ConnectionLease? {
-        outboundTransfers.remove(player)
-        return connections.remove(player)
-    }
+    internal fun currentSessionId(player: Player, currentPlayer: (UUID) -> Player?): UUID? =
+        synchronized(connections) {
+            val owned = connections[player] ?: return null
+            val lease = owned.lease
+            lease.sessionId.takeIf {
+                minOf(lease.leaseExpiresAtMillis, owned.exactExpiryMillis) >
+                    System.currentTimeMillis() &&
+                    player !in outboundTransfers &&
+                    player.isActive &&
+                    currentPlayer(lease.playerId) === player
+            }
+        }
+
+    fun remove(player: Player): ConnectionLease? =
+        synchronized(connections) {
+            outboundTransfers.remove(player)
+            connections.remove(player)?.lease
+        }
 
     fun leasesFor(players: Collection<Player>): List<ConnectionLease> = players.mapNotNull(::lease)
 
@@ -107,16 +143,38 @@ class PlayerPresenceService : AutoCloseable {
             it.heartbeatExactSessions(leases.map { lease -> lease.playerId to lease.sessionId })
         }
 
-    fun confirmHeartbeat(leases: Collection<ConnectionLease>, leaseMillis: Long) {
-        val expiresAt = System.currentTimeMillis() + leaseMillis
+    /**
+     * Legacy bookkeeping without a request-start timestamp cannot extend exact delivery authority.
+     */
+    fun confirmHeartbeat(leases: Collection<ConnectionLease>, leaseMillis: Long) =
+        updateHeartbeat(leases, leaseMillis, null)
+
+    internal fun confirmHeartbeatFrom(
+        leases: Collection<ConnectionLease>,
+        leaseMillis: Long,
+        requestStartedMillis: Long,
+    ) = updateHeartbeat(leases, leaseMillis, requestStartedMillis)
+
+    private fun updateHeartbeat(
+        leases: Collection<ConnectionLease>,
+        leaseMillis: Long,
+        requestStartedMillis: Long?,
+    ) {
+        val acknowledged = leases.mapTo(HashSet(leases.size)) { it.playerId to it.sessionId }
+        val receivedMillis = System.currentTimeMillis()
         synchronized(connections) {
-            connections.entries.toList().forEach { (player, current) ->
-                if (
-                    leases.any {
-                        it.playerId == current.playerId && it.sessionId == current.sessionId
-                    }
-                ) {
-                    connections[player] = current.copy(leaseExpiresAtMillis = expiresAt)
+            connections.values.forEach { owned ->
+                val current = owned.lease
+                if ((current.playerId to current.sessionId) in acknowledged) {
+                    val expiresAt =
+                        if (requestStartedMillis == null) {
+                            receivedMillis + leaseMillis
+                        } else {
+                            owned.exactExpiryMillis =
+                                requestStartedMillis + minOf(leaseMillis, owned.renewalWindowMillis)
+                            owned.exactExpiryMillis
+                        }
+                    owned.lease = current.copy(leaseExpiresAtMillis = expiresAt)
                 }
             }
         }
@@ -129,7 +187,7 @@ class PlayerPresenceService : AutoCloseable {
 
     fun transferToHost(player: Player, host: String, port: Int): Boolean {
         val lease = lease(player) ?: return false
-        if (!outboundTransfers.add(player)) return false
+        if (!synchronized(connections) { outboundTransfers.add(player) }) return false
         var sent = false
         try {
             val handoff = issueHandoff(player) ?: return false
@@ -143,13 +201,14 @@ class PlayerPresenceService : AutoCloseable {
             sent = true
             return true
         } finally {
-            if (!sent) outboundTransfers.remove(player)
+            if (!sent) synchronized(connections) { outboundTransfers.remove(player) }
         }
     }
 
     fun configure(baseUrl: String) {
         close()
         client = HttpPlayerPresenceClient(baseUrl)
+        resolvedSessions = ResolvedSessionClient(baseUrl)
     }
 
     fun tryLogin(
@@ -196,8 +255,12 @@ class PlayerPresenceService : AutoCloseable {
     fun updateServer(playerId: UUID, serverName: String): Boolean =
         withClient(false) { it.updateServer(playerId, serverName) }
 
-    /** The player's stored language tag, or null when none is set. */
-    fun getLocale(playerId: UUID): String? = withClient(null) { it.getLocale(playerId) }
+    /** The player's stored language tag, or null if unset or unavailable. */
+    fun getLocale(playerId: UUID): String? = readLocale(playerId)?.tag
+
+    /** The confirmed locale preference, or null if the lookup could not confirm one. */
+    internal fun readLocale(playerId: UUID): StoredPlayerLocale? =
+        withClient(null) { it.readLocale(playerId) }
 
     /** Persists, or with a blank tag clears, the player's language. */
     fun setLocale(playerId: UUID, locale: String): Boolean =
@@ -228,8 +291,14 @@ class PlayerPresenceService : AutoCloseable {
     }
 
     override fun close() {
+        val resolved = resolvedSessions
+        resolvedSessions = null
+        resolved?.close()
         client?.close()
         client = null
-        connections.clear()
+        synchronized(connections) {
+            connections.clear()
+            outboundTransfers.clear()
+        }
     }
 }

@@ -35,6 +35,10 @@ class MentionSettingsFlowTest {
 
         override fun id(player: TestPlayer) = player.id
 
+        override fun isCurrent(player: TestPlayer) = true
+
+        override fun dispatch(player: TestPlayer, action: () -> Unit) = action()
+
         override fun show(player: TestPlayer, dialog: SettingsDialog) {
             shown.add(dialog)
         }
@@ -136,7 +140,7 @@ class MentionSettingsFlowTest {
                     "grounds:chat-settings" to 0,
                     platform.refreshes.poll(5, TimeUnit.SECONDS),
                 )
-                menu.forget(player.id)
+                menu.forget(player)
                 menu.open(player, SettingsMenu.Tab.CHAT)
                 menu.onClick(player, mentionClick(platform.dialog()))
                 assertEquals(

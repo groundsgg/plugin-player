@@ -24,6 +24,12 @@ class SettingsDialog(
 interface SettingsPlatform<P> {
     fun id(player: P): UUID
 
+    /** Whether this exact connection still owns the player ID. Safe to read off the game thread. */
+    fun isCurrent(player: P): Boolean
+
+    /** Schedule the rest of the action on the player's owning game thread. */
+    fun dispatch(player: P, action: () -> Unit)
+
     fun show(player: P, dialog: SettingsDialog)
 
     fun close(player: P)
