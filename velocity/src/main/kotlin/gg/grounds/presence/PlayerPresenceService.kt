@@ -3,6 +3,7 @@ package gg.grounds.presence
 import com.velocitypowered.api.proxy.Player
 import gg.grounds.player.presence.ExactPlayerLoginResult
 import gg.grounds.player.presence.HttpPlayerPresenceClient
+import gg.grounds.player.presence.LocaleReader
 import gg.grounds.player.presence.PlayerHeartbeatResult
 import gg.grounds.player.presence.PlayerLoginResult
 import gg.grounds.player.presence.PlayerLogoutResult
@@ -261,6 +262,12 @@ class PlayerPresenceService : AutoCloseable {
     /** The confirmed locale preference, or null if the lookup could not confirm one. */
     internal fun readLocale(playerId: UUID): StoredPlayerLocale? =
         withClient(null) { it.readLocale(playerId) }
+
+    internal fun readLocale(
+        playerId: UUID,
+        reader: LocaleReader,
+        remainingNanos: () -> Long,
+    ): StoredPlayerLocale? = withClient(null) { it.readLocale(playerId, reader, remainingNanos) }
 
     /** Persists, or with a blank tag clears, the player's language. */
     fun setLocale(playerId: UUID, locale: String): Boolean =

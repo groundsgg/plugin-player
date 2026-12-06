@@ -9,6 +9,7 @@ import com.velocitypowered.api.event.connection.PostLoginEvent
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ServerConnection
 import gg.grounds.locale.PlayerLocaleCache
+import gg.grounds.player.presence.HttpPlayerPresenceClient
 import gg.grounds.presence.PlayerPresenceService
 import java.lang.reflect.Proxy
 import java.net.InetSocketAddress
@@ -225,6 +226,202 @@ class LocaleConnectionListenerTest {
 
             assertNull(cache.get(connection.player.uniqueId))
             assertNull(connection.effectiveLocale)
+        }
+    }
+
+    @Test
+    fun partialBodiesReachPeerEofAtDeadlineAndAllFourReadersRecover() {
+        withPeer { peer, cache, listener ->
+            repeat(2) { wave ->
+                val start = System.nanoTime()
+                val players = List(4) { TestPlayer(UUID.randomUUID()) }
+                val tasks =
+                    players.map {
+                        peer.hold(it.player.uniqueId)
+                        if (wave == 0) {
+                            checkNotNull(listener.onPostLogin(PostLoginEvent(it.player)))
+                        } else {
+                            cache.completeWrite(
+                                checkNotNull(cache.choose(it.player, Locale.FRENCH))
+                            )
+                            checkNotNull(listener.onPluginMessage(backendRefresh(it.player)))
+                        }
+                    }
+                assertEquals(players.map { it.player.uniqueId }.toSet(), peer.started(4))
+                tasks.forEach(::runEventTask)
+                val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+                assertTrue(elapsed < 2_750, "public continuation took $elapsed ms")
+                assertEquals(
+                    players.map { it.player.uniqueId }.toSet(),
+                    peer.closed(4),
+                    "peer EOF after deadline",
+                )
+                val expected = if (wave == 0) null else Locale.FRENCH
+                assertTrue(players.all { it.effectiveLocale == expected })
+            }
+            val healthy = List(4) { TestPlayer(UUID.randomUUID()) }
+            healthy
+                .map { checkNotNull(listener.onPostLogin(PostLoginEvent(it.player))) }
+                .forEach(::runEventTask)
+            assertTrue(healthy.all { it.effectiveLocale == Locale.GERMAN })
+            assertEquals(4, peer.peakHeld.get())
+        }
+    }
+
+    @Test
+    fun disconnectClosesOnlyTheOldConnectionsBodyAndCloseDrainsRemainingReads() {
+        withPeer(budget = 30_000, active = 2) { peer, cache, listener ->
+            val old = TestPlayer(UUID.randomUUID())
+            val replacement = TestPlayer(old.player.uniqueId)
+            val other = TestPlayer(UUID.randomUUID())
+            val queued = TestPlayer(UUID.randomUUID())
+            peer.hold(old.player.uniqueId)
+            peer.hold(other.player.uniqueId)
+            val oldTask = checkNotNull(listener.onPostLogin(PostLoginEvent(old.player)))
+            val otherTask = checkNotNull(listener.onPostLogin(PostLoginEvent(other.player)))
+            assertEquals(setOf(old.player.uniqueId, other.player.uniqueId), peer.started(2))
+            val replacementTask =
+                checkNotNull(listener.onPostLogin(PostLoginEvent(replacement.player)))
+            old.active = false
+            listener.onDisconnect(disconnectEvent(old.player))
+            assertEquals(
+                setOf(old.player.uniqueId),
+                peer.closed(1),
+                "disconnect must close the original exchange",
+            )
+            runEventTask(oldTask)
+            runEventTask(replacementTask)
+            assertEquals(Locale.GERMAN, cache.get(old.player.uniqueId))
+            assertNull(old.effectiveLocale)
+            peer.hold(queued.player.uniqueId)
+            val activeAtClose = checkNotNull(listener.onPostLogin(PostLoginEvent(queued.player)))
+            assertEquals(setOf(queued.player.uniqueId), peer.started(1))
+            val pending = TestPlayer(UUID.randomUUID())
+            val queuedAtClose = checkNotNull(listener.onPostLogin(PostLoginEvent(pending.player)))
+            listener.close()
+            listOf(activeAtClose, queuedAtClose, otherTask).forEach(::runEventTask)
+            assertEquals(
+                setOf(other.player.uniqueId, queued.player.uniqueId),
+                peer.closed(2),
+                "shutdown must close both bodies",
+            )
+            assertTrue(pending.player.uniqueId !in peer.requests)
+            assertNull(queued.effectiveLocale)
+        }
+    }
+
+    @Test
+    fun tokenReturningAfterDeadlineCannotSendOrFreeItsWorkerEarly() {
+        val firstToken = CountDownLatch(1)
+        val releaseToken = CountDownLatch(1)
+        val calls = AtomicInteger()
+        withPeer(
+            active = 1,
+            budget = 500,
+            token = {
+                if (calls.incrementAndGet() == 1) {
+                    firstToken.countDown()
+                    while (true) {
+                        try {
+                            releaseToken.await()
+                            break
+                        } catch (_: InterruptedException) {}
+                    }
+                }
+                "fixture"
+            },
+        ) { peer, _, listener ->
+            val old = TestPlayer(UUID.randomUUID())
+            val queued = TestPlayer(UUID.randomUUID())
+            val later = TestPlayer(UUID.randomUUID())
+            try {
+                val read = checkNotNull(listener.onPostLogin(PostLoginEvent(old.player)))
+                assertTrue(firstToken.await(5, TimeUnit.SECONDS))
+                val expiry = checkNotNull(listener.onPostLogin(PostLoginEvent(queued.player)))
+                runEventTask(read)
+                runEventTask(expiry)
+                assertEquals(1, calls.get(), "the worker still owns the token read")
+            } finally {
+                releaseToken.countDown()
+            }
+            runEventTask(checkNotNull(listener.onPostLogin(PostLoginEvent(later.player))))
+            assertEquals(Locale.GERMAN, later.effectiveLocale)
+            assertEquals(
+                listOf(later.player.uniqueId),
+                peer.requests.toList(),
+                "only the live read may issue a GET",
+            )
+        }
+    }
+
+    @Test
+    fun queuedPartialBodyGetsOnlyTheRemainingAdmissionBudget() {
+        val firstToken = CountDownLatch(1)
+        val releaseToken = CountDownLatch(1)
+        val calls = AtomicInteger()
+        withPeer(
+            active = 1,
+            budget = 2_000,
+            token = {
+                if (calls.incrementAndGet() == 1) {
+                    firstToken.countDown()
+                    check(releaseToken.await(5, TimeUnit.SECONDS))
+                }
+                null
+            },
+            armTimeout = { _, _ -> },
+        ) { peer, _, listener ->
+            val first = TestPlayer(UUID.randomUUID())
+            val queued = TestPlayer(UUID.randomUUID())
+            peer.hold(queued.player.uniqueId)
+            val firstTask = checkNotNull(listener.onPostLogin(PostLoginEvent(first.player)))
+            try {
+                assertTrue(firstToken.await(3, TimeUnit.SECONDS))
+                val start = System.nanoTime()
+                val queuedTask = checkNotNull(listener.onPostLogin(PostLoginEvent(queued.player)))
+                // Spend most of the queued request's budget before the worker becomes available.
+                CompletableFuture.delayedExecutor(1_300, TimeUnit.MILLISECONDS).execute {
+                    releaseToken.countDown()
+                }
+                assertEquals(setOf(queued.player.uniqueId), peer.started(1))
+                runEventTask(queuedTask)
+                assertEquals(setOf(queued.player.uniqueId), peer.closed(1))
+                val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+                assertTrue(elapsedMillis < 2_750, "queued body ended after $elapsedMillis ms")
+                runEventTask(firstTask)
+                assertEquals(Locale.GERMAN, first.effectiveLocale)
+                assertNull(queued.effectiveLocale)
+            } finally {
+                releaseToken.countDown()
+            }
+        }
+    }
+
+    private fun withPeer(
+        active: Int = 4,
+        budget: Long = 2_000,
+        token: () -> String? = { null },
+        armTimeout: (CompletableFuture<*>, Long) -> Unit = { result, remaining ->
+            result.orTimeout(remaining, TimeUnit.NANOSECONDS)
+        },
+        test: (HeldLocalePeer, PlayerLocaleCache, LocaleConnectionListener) -> Unit,
+    ) {
+        val peer = HeldLocalePeer()
+        PlayerPresenceService().use { presence ->
+            // Supply a controllable projected-token reader to the production service.
+            PlayerPresenceService::class.java.getDeclaredField("client").apply {
+                isAccessible = true
+                set(presence, HttpPlayerPresenceClient(peer.url, token))
+            }
+            val cache = PlayerLocaleCache()
+            LocaleConnectionListener(
+                    cache,
+                    presence,
+                    activeReads = active,
+                    readBudgetMillis = budget,
+                    armTimeout = armTimeout,
+                )
+                .use { listener -> peer.use { test(it, cache, listener) } }
         }
     }
 

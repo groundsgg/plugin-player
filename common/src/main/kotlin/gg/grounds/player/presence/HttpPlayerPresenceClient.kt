@@ -413,8 +413,25 @@ class HttpPlayerPresenceClient(
     fun getLocale(playerId: UUID): String? = readLocale(playerId)?.tag
 
     /** The confirmed locale preference, or null if the lookup could not confirm one. */
-    fun readLocale(playerId: UUID): StoredPlayerLocale? {
-        val locale = readJson("/v1/players/$playerId/locale")?.get("locale") ?: return null
+    fun readLocale(playerId: UUID): StoredPlayerLocale? =
+        storedLocale(readJson("/v1/players/$playerId/locale"))
+
+    /**
+     * Reads within the worker's admission deadline, including the projected token and response
+     * body.
+     */
+    fun readLocale(
+        playerId: UUID,
+        reader: LocaleReader,
+        remainingNanos: () -> Long,
+    ): StoredPlayerLocale? {
+        val request = request("/v1/players/$playerId/locale").GET()
+        val response = reader.send(request, remainingNanos) ?: return null
+        return if (response.statusCode() == 200) storedLocale(parse(response.body())) else null
+    }
+
+    private fun storedLocale(json: JsonNode?): StoredPlayerLocale? {
+        val locale = json?.get("locale") ?: return null
         return when {
             locale.isNull -> StoredPlayerLocale(null)
             locale.isString -> StoredPlayerLocale(locale.stringValue().takeIf(String::isNotEmpty))
