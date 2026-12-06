@@ -133,6 +133,76 @@ class PlayerPresenceServiceTest {
     }
 
     @Test
+    fun lateClaimBodyAndExactDeleteCannotChangeTheReplacementConnection() {
+        val id = UUID.randomUUID()
+        val old = player(id)
+        val replacement = player(id)
+        val oldSession = AtomicReference<String>()
+        val remote = AtomicReference<String>()
+        val firstByte = CountDownLatch(1)
+        val releaseBody = CountDownLatch(1)
+        val releaseDelete = CountDownLatch(1)
+        val deleteDone = CountDownLatch(1)
+        val deleted = AtomicReference<String>()
+        val mapper = JsonMapper.builder().build()
+        withPresenceServer({ exchange ->
+            if (exchange.requestMethod == "DELETE") {
+                val exact = exchange.requestURI.query.substringAfter("sessionId=")
+                deleted.set(exact)
+                check(releaseDelete.await(5, TimeUnit.SECONDS))
+                remote.updateAndGet { if (it == exact) null else it }
+                exchange.sendResponseHeaders(204, -1)
+                deleteDone.countDown()
+            } else {
+                val session =
+                    mapper.readTree(exchange.requestBody.readAllBytes()).get("sessionId").asString()
+                val body =
+                    """{"sessionId":"$session","leaseExpiresAt":"2026-12-06T10:01:00Z"}"""
+                        .toByteArray()
+                remote.set(session)
+                exchange.sendResponseHeaders(201, body.size.toLong())
+                exchange.responseBody.use { out ->
+                    if (oldSession.compareAndSet(null, session)) {
+                        out.write(body, 0, 1)
+                        out.flush()
+                        firstByte.countDown()
+                        check(releaseBody.await(5, TimeUnit.SECONDS))
+                        runCatching { out.write(body, 1, body.size - 1) }
+                    } else out.write(body)
+                }
+            }
+        }) { presence ->
+            Executors.newVirtualThreadPerTaskExecutor().use { workers ->
+                val claim =
+                    workers.submit<ExactPlayerLoginResult> { presence.claim(old, "old", "eu") }
+                try {
+                    assertTrue(firstByte.await(1, TimeUnit.SECONDS))
+                    assertInstanceOf(
+                        ExactPlayerLoginResult.Unavailable::class.java,
+                        claim.get(2250, TimeUnit.MILLISECONDS),
+                    )
+                    assertNull(presence.lease(old))
+                    val admitted =
+                        assertInstanceOf(
+                            ExactPlayerLoginResult.Accepted::class.java,
+                            presence.claim(replacement, "new", "eu"),
+                        )
+                    releaseBody.countDown()
+                    releaseDelete.countDown()
+                    assertTrue(deleteDone.await(1, TimeUnit.SECONDS))
+                    assertEquals(oldSession.get(), deleted.get())
+                    assertEquals(admitted.session.sessionId.toString(), remote.get())
+                    assertNull(presence.lease(old))
+                    assertEquals(admitted.session.sessionId, presence.lease(replacement)?.sessionId)
+                } finally {
+                    releaseBody.countDown()
+                    releaseDelete.countDown()
+                }
+            }
+        }
+    }
+
+    @Test
     fun heartbeatConfirmationUsesAcknowledgedSessionMembership() {
         val mapper = JsonMapper.builder().build()
         withPresenceServer({ exchange -> acceptSession(exchange, mapper) }) { presence ->
