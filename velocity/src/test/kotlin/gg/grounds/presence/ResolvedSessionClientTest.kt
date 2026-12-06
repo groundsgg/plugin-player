@@ -355,6 +355,52 @@ class ResolvedSessionClientTest {
         }
     }
 
+    @Test
+    fun blockedResultContinuationsCannotHoldOtherDeadlinesOrClose() {
+        for (closeEarly in listOf(false, true)) {
+            val tokens = CountDownLatch(4)
+            val releaseTokens = CountDownLatch(1)
+            val releaseCallbacks = CountDownLatch(1)
+            val inCallback = CountDownLatch(132)
+            val client =
+                ResolvedSessionClient(
+                    "localhost:0",
+                    {
+                        tokens.countDown()
+                        releaseTokens.await()
+                        null
+                    },
+                    if (closeEarly) Duration.ofSeconds(60) else Duration.ofMillis(400),
+                )
+            try {
+                val answers =
+                    List(132) {
+                        client.resolveSession(id).toCompletableFuture().also {
+                            it.thenRun {
+                                inCallback.countDown()
+                                releaseCallbacks.await()
+                            }
+                        }
+                    }
+                assertTrue(tokens.await(2, TimeUnit.SECONDS))
+                val close = if (closeEarly) Thread.startVirtualThread { client.close() } else null
+                assertTrue(inCallback.await(2, TimeUnit.SECONDS))
+                answers.forEach { assertEquals(SessionRead.Unavailable, it.getNow(null)) }
+                if (close != null) assertTrue(close.join(Duration.ofSeconds(1)))
+                else
+                    assertEquals(
+                        SessionRead.Unavailable,
+                        client.resolveSession(id).toCompletableFuture().getNow(null),
+                        "all 132 handoffs still belong to blocked continuations",
+                    )
+            } finally {
+                releaseCallbacks.countDown()
+                releaseTokens.countDown()
+                client.close()
+            }
+        }
+    }
+
     private fun <T> CompletionStage<T>.await(): T = toCompletableFuture().get(6, TimeUnit.SECONDS)
 
     private fun respond(ex: HttpExchange, status: Int, value: String) {

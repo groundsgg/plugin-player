@@ -32,7 +32,7 @@ class PlayerPresenceService : AutoCloseable {
 
     private var client: HttpPlayerPresenceClient? = null
     private val connections =
-        Collections.synchronizedMap(IdentityHashMap<Player, ConnectionLease>())
+        Collections.synchronizedMap(IdentityHashMap<Player, OwnedConnection>())
     private val outboundTransfers = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
     private val mapper = JsonMapper.builder().build()
 
@@ -42,6 +42,14 @@ class PlayerPresenceService : AutoCloseable {
         val leaseExpiresAtMillis: Long,
     )
 
+    private class OwnedConnection(var lease: ConnectionLease) {
+        // The service sets expiry before the claim/handoff reply arrives. Using only the
+        // remaining duration also caps renewals if the proxy is configured with a longer TTL.
+        val renewalWindowMillis =
+            (lease.leaseExpiresAtMillis - System.currentTimeMillis()).coerceAtLeast(0)
+        var exactExpiryMillis = lease.leaseExpiresAtMillis
+    }
+
     fun claim(player: Player, proxyId: String, region: String): ExactPlayerLoginResult {
         val sessionId = UUID.randomUUID()
         val result =
@@ -50,7 +58,9 @@ class PlayerPresenceService : AutoCloseable {
             }
         if (result is ExactPlayerLoginResult.Accepted) {
             connections[player] =
-                ConnectionLease(player.uniqueId, sessionId, result.session.leaseExpiresAtMillis)
+                OwnedConnection(
+                    ConnectionLease(player.uniqueId, sessionId, result.session.leaseExpiresAtMillis)
+                )
         }
         return result
     }
@@ -88,7 +98,7 @@ class PlayerPresenceService : AutoCloseable {
                     if (!player.isActive) {
                         false
                     } else {
-                        connections[player] = lease
+                        connections[player] = OwnedConnection(lease)
                         true
                     }
                 }
@@ -97,13 +107,16 @@ class PlayerPresenceService : AutoCloseable {
         return result
     }
 
-    fun lease(player: Player): ConnectionLease? = connections[player]
+    fun lease(player: Player): ConnectionLease? =
+        synchronized(connections) { connections[player]?.lease }
 
     internal fun currentSessionId(player: Player, currentPlayer: (UUID) -> Player?): UUID? =
         synchronized(connections) {
-            val lease = connections[player] ?: return null
+            val owned = connections[player] ?: return null
+            val lease = owned.lease
             lease.sessionId.takeIf {
-                lease.leaseExpiresAtMillis > System.currentTimeMillis() &&
+                minOf(lease.leaseExpiresAtMillis, owned.exactExpiryMillis) >
+                    System.currentTimeMillis() &&
                     player !in outboundTransfers &&
                     player.isActive &&
                     currentPlayer(lease.playerId) === player
@@ -113,7 +126,7 @@ class PlayerPresenceService : AutoCloseable {
     fun remove(player: Player): ConnectionLease? =
         synchronized(connections) {
             outboundTransfers.remove(player)
-            connections.remove(player)
+            connections.remove(player)?.lease
         }
 
     fun leasesFor(players: Collection<Player>): List<ConnectionLease> = players.mapNotNull(::lease)
@@ -130,14 +143,38 @@ class PlayerPresenceService : AutoCloseable {
             it.heartbeatExactSessions(leases.map { lease -> lease.playerId to lease.sessionId })
         }
 
-    fun confirmHeartbeat(leases: Collection<ConnectionLease>, leaseMillis: Long) {
+    /**
+     * Legacy bookkeeping without a request-start timestamp cannot extend exact delivery authority.
+     */
+    fun confirmHeartbeat(leases: Collection<ConnectionLease>, leaseMillis: Long) =
+        updateHeartbeat(leases, leaseMillis, null)
+
+    internal fun confirmHeartbeatFrom(
+        leases: Collection<ConnectionLease>,
+        leaseMillis: Long,
+        requestStartedMillis: Long,
+    ) = updateHeartbeat(leases, leaseMillis, requestStartedMillis)
+
+    private fun updateHeartbeat(
+        leases: Collection<ConnectionLease>,
+        leaseMillis: Long,
+        requestStartedMillis: Long?,
+    ) {
         val acknowledged = leases.mapTo(HashSet(leases.size)) { it.playerId to it.sessionId }
-        val expiresAt = System.currentTimeMillis() + leaseMillis
+        val receivedMillis = System.currentTimeMillis()
         synchronized(connections) {
-            connections.entries.forEach { entry ->
-                val current = entry.value
+            connections.values.forEach { owned ->
+                val current = owned.lease
                 if ((current.playerId to current.sessionId) in acknowledged) {
-                    entry.setValue(current.copy(leaseExpiresAtMillis = expiresAt))
+                    val expiresAt =
+                        if (requestStartedMillis == null) {
+                            receivedMillis + leaseMillis
+                        } else {
+                            owned.exactExpiryMillis =
+                                requestStartedMillis + minOf(leaseMillis, owned.renewalWindowMillis)
+                            owned.exactExpiryMillis
+                        }
+                    owned.lease = current.copy(leaseExpiresAtMillis = expiresAt)
                 }
             }
         }

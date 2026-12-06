@@ -11,6 +11,7 @@ import java.util.concurrent.CompletionStage
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -29,6 +30,9 @@ internal class SessionReadTransport(
     },
 ) : AutoCloseable {
     private val admission = Any()
+    // Reserve one independent result handoff before accepting each read. A consumer blocking a
+    // synchronous continuation keeps its permit, never the deadline timer or a transport lane.
+    private val completions = Semaphore(MAX_ACTIVE + MAX_WAITING)
     private val pending = mutableSetOf<Read<*>>()
     @Volatile
     var closed = false
@@ -40,11 +44,11 @@ internal class SessionReadTransport(
     private val workerThreads = threads("read")
     private val workers =
         ThreadPoolExecutor(
-            4,
-            4,
+            MAX_ACTIVE,
+            MAX_ACTIVE,
             0,
             TimeUnit.SECONDS,
-            ArrayBlockingQueue(128),
+            ArrayBlockingQueue(MAX_WAITING),
             { work ->
                 workerThreads.newThread {
                     Lane().use { owned ->
@@ -65,16 +69,16 @@ internal class SessionReadTransport(
     ): CompletionStage<SessionRead<T>> {
         val read = Read(request, decode, System.nanoTime() + totalBudget.toNanos())
         synchronized(admission) {
-            if (closed) return CompletableFuture.completedFuture(SessionRead.Unavailable)
-            pending.add(read)
-            read.timer = deadlines.schedule(read::expire, read.remaining(), TimeUnit.NANOSECONDS)
+            if (closed || !completions.tryAcquire())
+                return CompletableFuture.completedFuture(SessionRead.Unavailable)
             try {
                 workers.execute(read)
             } catch (_: RejectedExecutionException) {
-                read.timer?.cancel(false)
-                pending.remove(read)
+                completions.release()
                 return CompletableFuture.completedFuture(SessionRead.Unavailable)
             }
+            pending.add(read)
+            read.timer = deadlines.schedule(read::expire, read.remaining(), TimeUnit.NANOSECONDS)
         }
         read.answer.whenComplete { _, _ -> if (read.answer.isCancelled) read.expire() }
         return read.answer
@@ -88,6 +92,19 @@ internal class SessionReadTransport(
         val answer = CompletableFuture<SessionRead<T>>()
         @Volatile var timer: ScheduledFuture<*>? = null
         private val expired = AtomicBoolean()
+        private val resultChosen = AtomicBoolean()
+
+        private fun finish(result: SessionRead<T>) {
+            if (!resultChosen.compareAndSet(false, true)) return
+            Thread.ofVirtual().name("grounds-session-result").start {
+                try {
+                    answer.complete(result)
+                } finally {
+                    completions.release()
+                }
+            }
+        }
+
         @Volatile private var exchange: CompletableFuture<HttpResponse<ByteArray>>? = null
 
         fun remaining() = deadline - System.nanoTime()
@@ -98,7 +115,7 @@ internal class SessionReadTransport(
             if (!expired.compareAndSet(false, true)) return
             exchange?.cancel(true)
             if (workers.remove(this)) forget()
-            answer.complete(SessionRead.Unavailable)
+            finish(SessionRead.Unavailable)
         }
 
         override fun run() {
@@ -122,21 +139,23 @@ internal class SessionReadTransport(
                 received = true
                 if (live()) {
                     val result = decode(response)
-                    if (live()) answer.complete(result)
+                    if (live()) finish(result)
                 }
             } catch (_: Exception) {
                 // All unconfirmed reads, including malformed wire data, have one public outcome.
             } finally {
                 if (!received) exchange?.cancel(true)
-                answer.complete(SessionRead.Unavailable)
+                finish(SessionRead.Unavailable)
                 if (exchange != null && !received) owned.retire()
                 forget()
             }
         }
 
         private fun forget() {
-            timer?.cancel(false)
-            synchronized(admission) { pending.remove(this) }
+            synchronized(admission) {
+                timer?.cancel(false)
+                pending.remove(this)
+            }
         }
     }
 
@@ -180,6 +199,9 @@ internal class SessionReadTransport(
     }
 
     companion object {
+        private const val MAX_ACTIVE = 4
+        private const val MAX_WAITING = 128
+
         private fun threads(role: String) =
             Thread.ofPlatform().daemon().name("grounds-session-$role-", 0).factory()
 

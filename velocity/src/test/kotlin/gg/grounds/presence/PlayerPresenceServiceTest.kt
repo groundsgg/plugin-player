@@ -190,26 +190,32 @@ class PlayerPresenceServiceTest {
         val requests = AtomicInteger()
         val mapper = JsonMapper.builder().build()
         withPresenceServer({ ex ->
-            requests.incrementAndGet()
-            acceptSession(ex, mapper)
+            val expiresAt =
+                if (requests.incrementAndGet() == 1) Instant.EPOCH
+                else Instant.now().plusSeconds(90)
+            acceptSession(ex, mapper, expiresAt)
         }) { presence ->
             val query = PlayerSessionQueryImpl(presence) { current.get() }
             presence.claim(old, "proxy-1", "eu")
             assertNull(query.currentSessionId(old), "fixture lease expired")
+            presence.confirmHeartbeat(listOf(checkNotNull(presence.lease(old))), 90000)
+            assertNull(
+                query.currentSessionId(old),
+                "unanchored legacy confirmation cannot extend exact authority",
+            )
+            presence.claim(old, "proxy-1", "eu")
             val first = checkNotNull(presence.lease(old))
-            presence.confirmHeartbeat(listOf(first), 90000)
             assertEquals(first.sessionId, query.currentSessionId(old))
             assertNull(query.currentSessionId(next))
             presence.claim(next, "proxy-1", "eu")
             val second = checkNotNull(presence.lease(next))
-            presence.confirmHeartbeat(listOf(second), 90000)
             current.set(next)
             assertNull(query.currentSessionId(old))
             assertEquals(second.sessionId, query.currentSessionId(next))
             presence.remove(old)
             assertEquals(second.sessionId, query.currentSessionId(next))
             assertNull(query.currentSessionId(net.kyori.adventure.audience.Audience.empty()))
-            assertEquals(2, requests.get())
+            assertEquals(3, requests.get())
         }
     }
 
@@ -226,14 +232,18 @@ class PlayerPresenceServiceTest {
             }
         } as Player
 
-    private fun acceptSession(exchange: HttpExchange, mapper: JsonMapper) {
+    private fun acceptSession(
+        exchange: HttpExchange,
+        mapper: JsonMapper,
+        expiresAt: Instant = Instant.EPOCH,
+    ) {
         val body = mapper.readTree(exchange.requestBody.readAllBytes())
         val response =
             mapper.writeValueAsBytes(
                 mapOf(
                     "playerId" to body.get("playerId").asString(),
                     "sessionId" to body.get("sessionId").asString(),
-                    "leaseExpiresAt" to "2000-01-01T00:00:00Z",
+                    "leaseExpiresAt" to expiresAt.toString(),
                 )
             )
         exchange.responseHeaders.add("Connection", "close")
