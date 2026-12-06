@@ -10,16 +10,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
-/**
- * The per-player settings the network stores: the language and default region (service-player), and
- * whether friend requests and private messages are accepted (service-social). Both services are
- * REST-only and accept any workload token with audience `grounds-services`, which the chart
- * projects to [tokenFile] (`groundsToken`).
- *
- * Blocking; callers keep it off the tick thread. Every failure is an exception, never a default:
- * showing "on" for a setting that could not be read would be a claim about the player.
- */
+/** The per-player REST settings stored by service-player and service-social. */
 class PlayerSettingsClient(
     private val playerServiceUrl: String,
     private val socialServiceUrl: String,
@@ -27,109 +23,121 @@ class PlayerSettingsClient(
 ) {
     private val http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build()
 
-    /** The stored language tag, or null when the player follows their client's language. */
-    fun locale(player: UUID): String? {
-        val body = send(get("$playerServiceUrl/v1/players/$player/locale"))
-        return body
-            .get("locale")
-            ?.takeUnless { it.isJsonNull }
-            ?.asString
-            ?.takeIf { it.isNotBlank() }
+    internal enum class Flag(val path: String) {
+        SIDEBAR("sidebar"),
+        FRIEND_REQUESTS("friend-requests"),
+        PRIVATE_MESSAGES("private-messages"),
+        GLOBAL_CHAT("global-chat"),
+        MENTION_SOUNDS("mention-sounds"),
+        FRIEND_ALERTS("friend-alerts"),
+        PARTY_INVITES("party-invites"),
+        MATCH_SOUND("match-sounds"),
     }
+
+    internal class Request<T>(val build: () -> HttpRequest, val decode: (JsonObject) -> T)
+
+    /** The stored language tag, or null when the player follows their client's language. */
+    fun locale(player: UUID): String? = send(readLocale(player))
 
     /** Stores [locale]; null clears it, so the client's own language applies again. */
-    fun setLocale(player: UUID, locale: String?) {
-        send(
-            put(
-                "$playerServiceUrl/v1/players/$player/locale",
-                JsonObject().apply { addProperty("locale", locale) },
-            )
-        )
-    }
+    fun setLocale(player: UUID, locale: String?) = send(writeLocale(player, locale))
 
     /** The stored region code (`eu`, `na`, ...), or null when the player takes the nearest. */
-    fun region(player: UUID): String? {
-        val body = send(get("$playerServiceUrl/v1/players/$player/region"))
-        return body
-            .get("region")
-            ?.takeUnless { it.isJsonNull }
-            ?.asString
-            ?.takeIf { it.isNotBlank() }
-    }
+    fun region(player: UUID): String? = send(readRegion(player))
 
     /** Stores [region]; null clears it, so the geo-steered nearest region applies again. */
-    fun setRegion(player: UUID, region: String?) {
-        send(
-            put(
-                "$playerServiceUrl/v1/players/$player/region",
-                JsonObject().apply { addProperty("region", region) },
-            )
-        )
-    }
+    fun setRegion(player: UUID, region: String?) = send(writeRegion(player, region))
 
-    fun sidebarEnabled(player: UUID): Boolean =
-        send(get("$playerServiceUrl/v1/players/$player/sidebar")).get("enabled").asBoolean
+    fun sidebarEnabled(player: UUID): Boolean = send(readFlag(player, Flag.SIDEBAR))
 
-    fun setSidebarEnabled(player: UUID, enabled: Boolean) {
-        send(put("$playerServiceUrl/v1/players/$player/sidebar", enabled(enabled)))
-    }
+    fun setSidebarEnabled(player: UUID, enabled: Boolean) =
+        send(writeFlag(player, Flag.SIDEBAR, enabled))
 
-    fun friendRequestsEnabled(player: UUID): Boolean =
-        send(get(socialSettingsUrl(player, "friend-requests"))).get("enabled").asBoolean
+    fun friendRequestsEnabled(player: UUID): Boolean = send(readFlag(player, Flag.FRIEND_REQUESTS))
 
-    fun setFriendRequestsEnabled(player: UUID, enabled: Boolean) {
-        send(put(socialSettingsUrl(player, "friend-requests"), enabled(enabled)))
-    }
+    fun setFriendRequestsEnabled(player: UUID, enabled: Boolean) =
+        send(writeFlag(player, Flag.FRIEND_REQUESTS, enabled))
 
     fun privateMessagesEnabled(player: UUID): Boolean =
-        send(get(socialSettingsUrl(player, "private-messages"))).get("enabled").asBoolean
+        send(readFlag(player, Flag.PRIVATE_MESSAGES))
 
-    fun setPrivateMessagesEnabled(player: UUID, enabled: Boolean) {
-        send(put(socialSettingsUrl(player, "private-messages"), enabled(enabled)))
-    }
+    fun setPrivateMessagesEnabled(player: UUID, enabled: Boolean) =
+        send(writeFlag(player, Flag.PRIVATE_MESSAGES, enabled))
 
-    fun globalChatEnabled(player: UUID): Boolean =
-        send(get(socialSettingsUrl(player, "global-chat"))).get("enabled").asBoolean
+    fun globalChatEnabled(player: UUID): Boolean = send(readFlag(player, Flag.GLOBAL_CHAT))
 
-    fun setGlobalChatEnabled(player: UUID, enabled: Boolean) {
-        send(put(socialSettingsUrl(player, "global-chat"), enabled(enabled)))
-    }
+    fun setGlobalChatEnabled(player: UUID, enabled: Boolean) =
+        send(writeFlag(player, Flag.GLOBAL_CHAT, enabled))
 
-    fun mentionSoundsEnabled(player: UUID): Boolean =
-        send(get(socialSettingsUrl(player, "mention-sounds"))).get("enabled").asBoolean
+    fun mentionSoundsEnabled(player: UUID): Boolean = send(readFlag(player, Flag.MENTION_SOUNDS))
 
-    fun setMentionSoundsEnabled(player: UUID, enabled: Boolean) {
-        send(put(socialSettingsUrl(player, "mention-sounds"), enabled(enabled)))
-    }
+    fun setMentionSoundsEnabled(player: UUID, enabled: Boolean) =
+        send(writeFlag(player, Flag.MENTION_SOUNDS, enabled))
 
     fun alertEnabled(player: UUID, setting: String): Boolean =
-        send(get(socialSettingsUrl(player, setting))).get("enabled").asBoolean
+        send(readEnabled(socialSettingsUrl(player, setting)))
 
-    fun setAlertEnabled(player: UUID, setting: String, value: Boolean) {
-        send(put(socialSettingsUrl(player, setting), enabled(value)))
-    }
+    fun setAlertEnabled(player: UUID, setting: String, value: Boolean) =
+        send(writeEnabled(socialSettingsUrl(player, setting), value))
 
-    fun voicePreferences(player: UUID): VoicePreferences =
-        send(get(socialSettingsUrl(player, "voice"))).let {
+    fun voicePreferences(player: UUID): VoicePreferences = send(readVoice(player))
+
+    fun setVoicePreferences(player: UUID, preferences: VoicePreferences) =
+        send(writeVoice(player, preferences))
+
+    internal fun readLocale(player: UUID) =
+        readString(playerSettingsUrl(player, "locale"), "locale")
+
+    internal fun writeLocale(player: UUID, locale: String?) =
+        writeString(playerSettingsUrl(player, "locale"), "locale", locale)
+
+    internal fun readRegion(player: UUID) =
+        readString(playerSettingsUrl(player, "region"), "region")
+
+    internal fun writeRegion(player: UUID, region: String?) =
+        writeString(playerSettingsUrl(player, "region"), "region", region)
+
+    internal fun readFlag(player: UUID, flag: Flag) = readEnabled(flagUrl(player, flag))
+
+    internal fun writeFlag(player: UUID, flag: Flag, value: Boolean) =
+        writeEnabled(flagUrl(player, flag), value)
+
+    internal fun readVoice(player: UUID) =
+        Request({ get(socialSettingsUrl(player, "voice")) }) {
             VoicePreferences(it.get("partyVoice").asBoolean, it.get("hints").asBoolean)
         }
 
-    fun setVoicePreferences(player: UUID, preferences: VoicePreferences) {
-        send(
-            put(
-                socialSettingsUrl(player, "voice"),
-                JsonObject().apply {
-                    addProperty("partyVoice", preferences.partyVoice)
-                    addProperty("hints", preferences.hints)
-                },
-            )
-        )
-    }
+    internal fun writeVoice(player: UUID, preferences: VoicePreferences) =
+        write(socialSettingsUrl(player, "voice")) {
+            addProperty("partyVoice", preferences.partyVoice)
+            addProperty("hints", preferences.hints)
+        }
+
+    private fun flagUrl(player: UUID, flag: Flag) =
+        if (flag == Flag.SIDEBAR) playerSettingsUrl(player, flag.path)
+        else socialSettingsUrl(player, flag.path)
+
+    private fun playerSettingsUrl(player: UUID, setting: String) =
+        "$playerServiceUrl/v1/players/$player/$setting"
 
     private fun socialSettingsUrl(player: UUID, setting: String) =
         "$socialServiceUrl/v1/social/players/$player/$setting/settings"
 
-    private fun enabled(enabled: Boolean) = JsonObject().apply { addProperty("enabled", enabled) }
+    private fun readEnabled(url: String) = Request({ get(url) }) { it.get("enabled").asBoolean }
+
+    private fun writeEnabled(url: String, value: Boolean) =
+        write(url) { addProperty("enabled", value) }
+
+    private fun readString(url: String, property: String) =
+        Request({ get(url) }) { body ->
+            body.get(property)?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+        }
+
+    private fun writeString(url: String, property: String, value: String?) =
+        write(url) { addProperty(property, value) }
+
+    private fun write(url: String, body: JsonObject.() -> Unit) =
+        Request({ put(url, JsonObject().apply(body)) }) { Unit }
 
     private fun get(url: String) = request(url).GET().build()
 
@@ -145,10 +153,30 @@ class PlayerSettingsClient(
             .timeout(TIMEOUT)
             .header("Authorization", "Bearer ${Files.readString(tokenFile).trim()}")
 
-    private fun send(request: HttpRequest): JsonObject {
-        val response = http.send(request, HttpResponse.BodyHandlers.ofString())
+    /** The synchronous callers already own their I/O boundary. */
+    private fun <T> send(operation: Request<T>): T =
+        operation.decode(body(http.send(operation.build(), HttpResponse.BodyHandlers.ofString())))
+
+    /**
+     * Only request preparation needs a worker. Java's HTTP client owns the asynchronous transport.
+     */
+    internal fun <T> sendAsync(operation: Request<T>, worker: Executor): CompletableFuture<T> =
+        CompletableFuture.supplyAsync(operation.build, worker)
+            .thenCompose { request ->
+                val transport = http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                transport
+                    .copy()
+                    .orTimeout(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                    .whenComplete { _, failure ->
+                        // Bound the complete body as well as time to response headers.
+                        if (failure is TimeoutException) transport.cancel(true)
+                    }
+            }
+            .thenApply { operation.decode(body(it)) }
+
+    private fun body(response: HttpResponse<String>): JsonObject {
         check(response.statusCode() in 200..299) {
-            "${request.method()} ${request.uri()} answered ${response.statusCode()}"
+            "${response.request().method()} ${response.uri()} answered ${response.statusCode()}"
         }
         val body = response.body()
         return if (body.isBlank()) JsonObject() else JsonParser.parseString(body).asJsonObject

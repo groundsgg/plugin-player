@@ -1,6 +1,7 @@
 package gg.grounds.player.settings
 
 import java.util.UUID
+import net.kyori.adventure.audience.Audience
 
 /**
  * A player's voice settings, stored by service-social: [partyVoice] puts them into their party's
@@ -18,6 +19,17 @@ data class VoiceStatus(val connected: Boolean, val group: String?)
 interface VoiceSettings {
     fun status(player: UUID): VoiceStatus
 
-    /** [player] saved new [preferences] in /settings; apply them on this server right away. */
+    /** Legacy hook keyed by player ID. It cannot bind an application to a connection. */
     fun preferencesChanged(player: UUID, preferences: VoicePreferences)
+}
+
+/** Voice providers implement this capability to apply successful saves to a live connection. */
+interface ConnectionVoiceSettings : VoiceSettings {
+    /**
+     * Apply off the game thread. The provider must match [connection] to its current voice owner at
+     * the preference and group mutations so a reconnect cannot redirect the update.
+     */
+    fun preferencesChanged(connection: Audience, preferences: VoicePreferences)
+
+    override fun preferencesChanged(player: UUID, preferences: VoicePreferences) = Unit
 }

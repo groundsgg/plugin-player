@@ -6,7 +6,7 @@ import java.util.UUID
 class PlayerPreferenceController<P : Any, V>(
     private val idOf: (P) -> UUID,
     private val read: (UUID) -> V,
-    private val dispatch: (Runnable) -> Unit,
+    private val dispatch: (P, Runnable) -> Unit,
     private val apply: (P, V) -> Unit,
     private val execute: (Runnable) -> Unit,
     /** Optional synchronous connection default; null skips initialization, not successful reads. */
@@ -61,6 +61,7 @@ class PlayerPreferenceController<P : Any, V>(
             if (result.isFailure) return@Runnable
             val value = result.getOrThrow()
             dispatch(
+                session.player,
                 Runnable {
                     synchronized(lock) {
                         if (active && sessions[id] === session && session.ticket === ticket) {
@@ -68,7 +69,7 @@ class PlayerPreferenceController<P : Any, V>(
                             apply(session.player, value)
                         }
                     }
-                }
+                },
             )
         }
     }
@@ -85,12 +86,13 @@ class PlayerPreferenceController<P : Any, V>(
                 session to session.revision
             }
         dispatch(
+            player,
             Runnable {
                 synchronized(lock) {
                     if (active && sessions[id] === session && session.revision == revision)
                         apply(player, value)
                 }
-            }
+            },
         )
     }
 

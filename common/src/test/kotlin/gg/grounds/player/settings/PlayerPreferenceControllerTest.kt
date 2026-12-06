@@ -18,7 +18,7 @@ class PlayerPreferenceControllerTest {
                 PlayerPreferenceController<Player, String?>(
                     { it.id },
                     { stored },
-                    { ticks += it },
+                    { _, task -> ticks += task },
                     { _, v -> applied += v },
                     { it.run() },
                 )
@@ -45,7 +45,7 @@ class PlayerPreferenceControllerTest {
             PlayerPreferenceController<Player, String?>(
                 { it.id },
                 { if (fail) error("down") else stored },
-                { it.run() },
+                { _, task -> task.run() },
                 { _, value -> applied += value },
                 { it.run() },
                 initial = null,
@@ -70,7 +70,7 @@ class PlayerPreferenceControllerTest {
             PlayerPreferenceController<Player, String?>(
                 { it.id },
                 { "en" },
-                { ticks += it },
+                { _, task -> ticks += task },
                 { _, v -> applied += v },
                 { it.run() },
                 initial = null,
@@ -85,14 +85,14 @@ class PlayerPreferenceControllerTest {
     fun `replacement connection ignores old reads saves and late disconnect`() {
         val old = Player()
         val current = Player(old.id)
-        val ticks = ArrayDeque<Runnable>()
+        val ticks = ArrayDeque<Pair<Player, Runnable>>()
         val applied = mutableListOf<Pair<Player, String?>>()
         var stored: String? = "en"
         val c =
             PlayerPreferenceController<Player, String?>(
                 { it.id },
                 { stored },
-                { ticks += it },
+                { player, task -> ticks += player to task },
                 { p, v -> applied += p to v },
                 { it.run() },
                 initial = null,
@@ -102,11 +102,17 @@ class PlayerPreferenceControllerTest {
         c.connect(current).run()
         c.saved(old, "de")
         c.disconnect(old)
-        ticks.forEach { it.run() }
+        assertEquals(listOf(old, current), ticks.map { it.first })
+        while (ticks.isNotEmpty()) ticks.removeFirst().second.run()
         assertEquals(listOf(current to "fr"), applied)
+        c.saved(current, "de")
+        val (owner, save) = ticks.removeFirst()
+        assertEquals(current, owner)
+        save.run()
+        assertEquals(current to "de", applied.last())
         stored = null
         c.refresh(current.id)
-        ticks.last().run()
+        ticks.removeFirst().second.run()
         assertEquals(current to null, applied.last())
     }
 
@@ -124,7 +130,7 @@ class PlayerPreferenceControllerTest {
                     reads += it
                     stored
                 },
-                { ticks += it },
+                { _, task -> ticks += task },
                 { _, v -> applied += v },
                 { it.run() },
                 initial = null,
