@@ -10,6 +10,7 @@ import java.net.InetSocketAddress
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.jupiter.api.Assertions.*
@@ -38,6 +39,79 @@ class ResolvedSessionClientTest {
                 "region" to null,
             )
         )
+
+    @Test
+    fun failedCompletionStartRejectsWithoutLosingPermitsOrOtherAcceptedReads() {
+        val failStart = AtomicBoolean(true)
+        val firstFailure = CountDownLatch(1)
+        val starts = AtomicInteger()
+        val completionThreads = ThreadFactory { task ->
+            if (failStart.get()) {
+                starts.incrementAndGet()
+                firstFailure.countDown()
+                throw OutOfMemoryError("injected native thread provisioning failure")
+            }
+            Thread.ofPlatform().daemon().unstarted(task)
+        }
+        val requests = AtomicInteger()
+        val release = CountDownLatch(1)
+        val active = CountDownLatch(1)
+        val block = AtomicBoolean()
+        serve({ ex -> respond(ex, 200, row()) }) { base ->
+            SessionReadTransport(
+                    {
+                        requests.incrementAndGet()
+                        if (block.get()) {
+                            active.countDown()
+                            release.await()
+                        }
+                        null
+                    },
+                    Duration.ofSeconds(10),
+                    Duration.ofSeconds(2),
+                    completionThreads = completionThreads,
+                )
+                .use { client ->
+                    fun get() =
+                        client
+                            .submit({
+                                java.net.http.HttpRequest.newBuilder(java.net.URI.create(base))
+                                    .GET()
+                            }) {
+                                SessionRead.Success(it.statusCode())
+                            }
+                            .toCompletableFuture()
+                    try {
+                        val first = get()
+                        assertTrue(firstFailure.await(2, TimeUnit.SECONDS))
+                        assertEquals(SessionRead.Unavailable, first.getNow(null))
+                        repeat(131) { assertEquals(SessionRead.Unavailable, get().getNow(null)) }
+                        assertEquals(132, starts.get())
+                        assertEquals(0, requests.get())
+                        failStart.set(false)
+                        assertEquals(SessionRead.Success(200), get().get(2, TimeUnit.SECONDS))
+                        block.set(true)
+                        val held = get()
+                        assertTrue(active.await(2, TimeUnit.SECONDS))
+                        val another = get()
+                        failStart.set(true)
+                        val attempts = starts.get()
+                        val extra = List(2) { get() }
+                        assertTrue(
+                            starts.get() > attempts,
+                            "a new reservation failed with other reads already active",
+                        )
+                        assertTrue(extra.any { it.getNow(null) == SessionRead.Unavailable })
+                        client.close()
+                        (listOf(held, another) + extra).forEach {
+                            assertEquals(SessionRead.Unavailable, it.get(1, TimeUnit.SECONDS))
+                        }
+                    } finally {
+                        release.countDown()
+                    }
+                }
+        }
+    }
 
     @Test
     @EnabledIfEnvironmentVariable(named = "GROUNDS_TEST_PINNED_CALLBACKS", matches = "true")
@@ -365,13 +439,17 @@ class ResolvedSessionClientTest {
                 releaseCleanup.await()
             } else respond(ex, 200, row())
         }) { base ->
-            SessionReadTransport({ null }, Duration.ofMillis(1200), Duration.ofMillis(650)) { client
-                    ->
-                    client.shutdownNow()
-                    retirements.countDown()
-                    releaseCleanup.await()
-                    client.close()
-                }
+            SessionReadTransport(
+                    { null },
+                    Duration.ofMillis(1200),
+                    Duration.ofMillis(650),
+                    retireClient = { client ->
+                        client.shutdownNow()
+                        retirements.countDown()
+                        releaseCleanup.await()
+                        client.close()
+                    },
+                )
                 .use { transport ->
                     fun get() =
                         transport.submit({

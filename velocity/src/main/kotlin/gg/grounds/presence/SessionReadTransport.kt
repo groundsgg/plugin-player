@@ -8,10 +8,10 @@ import java.time.Duration
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
-import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.Semaphore
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -20,7 +20,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Each worker exclusively owns one reusable HTTP client. A cancelled exchange retires that client
  * and waits for its selector and exchanges to terminate before the worker takes more work.
  */
-internal class SessionReadTransport(
+internal class SessionReadTransport
+@JvmOverloads
+constructor(
     private val tokenProvider: () -> String?,
     private val totalBudget: Duration,
     private val transportBudget: Duration,
@@ -28,11 +30,27 @@ internal class SessionReadTransport(
         it.shutdownNow()
         it.close()
     },
+    completionThreads: ThreadFactory =
+        Thread.ofPlatform()
+            .daemon()
+            .inheritInheritableThreadLocals(false)
+            .name("grounds-session-result")
+            .factory(),
 ) : AutoCloseable {
     private val admission = Any()
-    // Reserve one independent result handoff before accepting each read. A consumer blocking a
-    // synchronous continuation keeps its permit, never the deadline timer or a transport lane.
-    private val completions = Semaphore(MAX_ACTIVE + MAX_WAITING)
+    // A direct handoff reserves an idle or successfully started platform worker before admission.
+    // The worker stays occupied through synchronous consumer callbacks, even when they pin a
+    // thread.
+    private val completions =
+        ThreadPoolExecutor(
+            0,
+            MAX_ACTIVE + MAX_WAITING,
+            30,
+            TimeUnit.SECONDS,
+            SynchronousQueue(),
+            completionThreads,
+        )
+
     private val pending = mutableSetOf<Read<*>>()
     @Volatile
     var closed = false
@@ -69,20 +87,38 @@ internal class SessionReadTransport(
     ): CompletionStage<SessionRead<T>> {
         val read = Read(request, decode, System.nanoTime() + totalBudget.toNanos())
         synchronized(admission) {
-            if (closed || !completions.tryAcquire())
+            if (closed || !tryStart { completions.execute(read::publishResult) })
                 return CompletableFuture.completedFuture(SessionRead.Unavailable)
-            try {
+            pending.add(read)
+            val dispatched = tryStart {
+                // Starting the timer before enqueuing avoids an orphaned timeout on native start
+                // failure.
+                deadlines.prestartCoreThread()
+                read.timer =
+                    deadlines.schedule(read::expire, read.remaining(), TimeUnit.NANOSECONDS)
                 workers.execute(read)
-            } catch (_: RejectedExecutionException) {
-                completions.release()
+            }
+            if (!dispatched) {
+                read.timer?.cancel(false)
+                pending.remove(read)
+                read.expire()
                 return CompletableFuture.completedFuture(SessionRead.Unavailable)
             }
-            pending.add(read)
-            read.timer = deadlines.schedule(read::expire, read.remaining(), TimeUnit.NANOSECONDS)
         }
         read.answer.whenComplete { _, _ -> if (read.answer.isCancelled) read.expire() }
         return read.answer
     }
+
+    // Thread.start can fail at the native process limit while the JVM remains healthy.
+    private inline fun tryStart(action: () -> Unit): Boolean =
+        try {
+            action()
+            true
+        } catch (_: OutOfMemoryError) {
+            false
+        } catch (_: RuntimeException) {
+            false
+        }
 
     private inner class Read<T>(
         private val request: () -> HttpRequest.Builder,
@@ -92,23 +128,10 @@ internal class SessionReadTransport(
         val answer = CompletableFuture<SessionRead<T>>()
         @Volatile var timer: ScheduledFuture<*>? = null
         private val expired = AtomicBoolean()
-        private val resultChosen = AtomicBoolean()
+        private val decision = CompletableFuture<SessionRead<T>>()
 
-        private fun finish(result: SessionRead<T>) {
-            if (!resultChosen.compareAndSet(false, true)) return
-            // Native consumer calls can pin every virtual carrier. Each reserved completion
-            // gets its own daemon thread until its synchronous continuations return.
-            Thread.ofPlatform()
-                .daemon()
-                .inheritInheritableThreadLocals(false)
-                .name("grounds-session-result")
-                .start {
-                    try {
-                        answer.complete(result)
-                    } finally {
-                        completions.release()
-                    }
-                }
+        fun publishResult() {
+            answer.complete(decision.join())
         }
 
         @Volatile private var exchange: CompletableFuture<HttpResponse<ByteArray>>? = null
@@ -121,14 +144,14 @@ internal class SessionReadTransport(
             if (!expired.compareAndSet(false, true)) return
             exchange?.cancel(true)
             if (workers.remove(this)) forget()
-            finish(SessionRead.Unavailable)
+            decision.complete(SessionRead.Unavailable)
         }
 
         override fun run() {
             val owned = lane.get()
             var received = false
             try {
-                if (!live()) return
+                if (!synchronized(admission) { live() }) return
                 val builder = request()
                 tokenProvider()?.let { builder.header("Authorization", "Bearer $it") }
                 if (!live()) return
@@ -145,13 +168,13 @@ internal class SessionReadTransport(
                 received = true
                 if (live()) {
                     val result = decode(response)
-                    if (live()) finish(result)
+                    if (live()) decision.complete(result)
                 }
             } catch (_: Exception) {
                 // All unconfirmed reads, including malformed wire data, have one public outcome.
             } finally {
                 if (!received) exchange?.cancel(true)
-                finish(SessionRead.Unavailable)
+                decision.complete(SessionRead.Unavailable)
                 if (exchange != null && !received) owned.retire()
                 forget()
             }
@@ -198,6 +221,7 @@ internal class SessionReadTransport(
                 if (closed) return
                 closed = true
                 workers.shutdown()
+                completions.shutdown()
                 deadlines.shutdown()
                 pending.toList()
             }
