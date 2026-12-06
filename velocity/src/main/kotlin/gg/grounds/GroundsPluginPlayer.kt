@@ -103,7 +103,7 @@ constructor(
         // anyone who is not on this proxy — it is what lets chat and social reach across proxies.
         ProxyServiceRegistry.register(
             PlayerSessionQuery::class.java,
-            PlayerSessionQueryImpl(playerPresenceService),
+            PlayerSessionQueryImpl(playerPresenceService) { id -> proxy.getPlayer(id).orElse(null) },
         )
         ProxyServiceRegistry.register(
             PlayerSessionTransfer::class.java,

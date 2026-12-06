@@ -26,11 +26,14 @@ import tools.jackson.databind.json.JsonMapper
  * the transport.
  */
 class PlayerPresenceService : AutoCloseable {
+    @Volatile
+    internal var resolvedSessions: ResolvedSessionClient? = null
+        private set
+
     private var client: HttpPlayerPresenceClient? = null
     private val connections =
         Collections.synchronizedMap(IdentityHashMap<Player, ConnectionLease>())
-    private val outboundTransfers =
-        Collections.newSetFromMap(Collections.synchronizedMap(IdentityHashMap<Player, Boolean>()))
+    private val outboundTransfers = Collections.newSetFromMap(IdentityHashMap<Player, Boolean>())
     private val mapper = JsonMapper.builder().build()
 
     data class ConnectionLease(
@@ -96,10 +99,22 @@ class PlayerPresenceService : AutoCloseable {
 
     fun lease(player: Player): ConnectionLease? = connections[player]
 
-    fun remove(player: Player): ConnectionLease? {
-        outboundTransfers.remove(player)
-        return connections.remove(player)
-    }
+    internal fun currentSessionId(player: Player, currentPlayer: (UUID) -> Player?): UUID? =
+        synchronized(connections) {
+            val lease = connections[player] ?: return null
+            lease.sessionId.takeIf {
+                lease.leaseExpiresAtMillis > System.currentTimeMillis() &&
+                    player !in outboundTransfers &&
+                    player.isActive &&
+                    currentPlayer(lease.playerId) === player
+            }
+        }
+
+    fun remove(player: Player): ConnectionLease? =
+        synchronized(connections) {
+            outboundTransfers.remove(player)
+            connections.remove(player)
+        }
 
     fun leasesFor(players: Collection<Player>): List<ConnectionLease> = players.mapNotNull(::lease)
 
@@ -135,7 +150,7 @@ class PlayerPresenceService : AutoCloseable {
 
     fun transferToHost(player: Player, host: String, port: Int): Boolean {
         val lease = lease(player) ?: return false
-        if (!outboundTransfers.add(player)) return false
+        if (!synchronized(connections) { outboundTransfers.add(player) }) return false
         var sent = false
         try {
             val handoff = issueHandoff(player) ?: return false
@@ -149,13 +164,14 @@ class PlayerPresenceService : AutoCloseable {
             sent = true
             return true
         } finally {
-            if (!sent) outboundTransfers.remove(player)
+            if (!sent) synchronized(connections) { outboundTransfers.remove(player) }
         }
     }
 
     fun configure(baseUrl: String) {
         close()
         client = HttpPlayerPresenceClient(baseUrl)
+        resolvedSessions = ResolvedSessionClient(baseUrl)
     }
 
     fun tryLogin(
@@ -238,8 +254,14 @@ class PlayerPresenceService : AutoCloseable {
     }
 
     override fun close() {
+        val resolved = resolvedSessions
+        resolvedSessions = null
+        resolved?.close()
         client?.close()
         client = null
-        connections.clear()
+        synchronized(connections) {
+            connections.clear()
+            outboundTransfers.clear()
+        }
     }
 }

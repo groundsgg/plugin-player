@@ -62,7 +62,10 @@ class PlayerPresenceServiceTest {
         try {
             presence.configure("http://127.0.0.1:${server.address.port}")
             presence.claim(player, "source", "eu")
+            val query = PlayerSessionQueryImpl(presence) { player }
+            assertNotNull(query.currentSessionId(player))
             assertTrue(presence.transferToHost(player, "target.invalid", 25565))
+            assertNull(query.currentSessionId(player))
             assertFalse(presence.transferToHost(player, "other.invalid", 25565))
             assertEquals(1, issued.get())
             assertEquals(1, transferred.get())
@@ -175,6 +178,38 @@ class PlayerPresenceServiceTest {
                 }
             }
             assertEquals(1, traversals, "the acknowledged batch is consumed once")
+        }
+    }
+
+    @Test
+    fun currentSessionRequiresTheSelectedActiveConnectionAndItsUnexpiredOwnLease() {
+        val profile = UUID.randomUUID()
+        val old = player(profile)
+        val next = player(profile)
+        val current = AtomicReference(old)
+        val requests = AtomicInteger()
+        val mapper = JsonMapper.builder().build()
+        withPresenceServer({ ex ->
+            requests.incrementAndGet()
+            acceptSession(ex, mapper)
+        }) { presence ->
+            val query = PlayerSessionQueryImpl(presence) { current.get() }
+            presence.claim(old, "proxy-1", "eu")
+            assertNull(query.currentSessionId(old), "fixture lease expired")
+            val first = checkNotNull(presence.lease(old))
+            presence.confirmHeartbeat(listOf(first), 90000)
+            assertEquals(first.sessionId, query.currentSessionId(old))
+            assertNull(query.currentSessionId(next))
+            presence.claim(next, "proxy-1", "eu")
+            val second = checkNotNull(presence.lease(next))
+            presence.confirmHeartbeat(listOf(second), 90000)
+            current.set(next)
+            assertNull(query.currentSessionId(old))
+            assertEquals(second.sessionId, query.currentSessionId(next))
+            presence.remove(old)
+            assertEquals(second.sessionId, query.currentSessionId(next))
+            assertNull(query.currentSessionId(net.kyori.adventure.audience.Audience.empty()))
+            assertEquals(2, requests.get())
         }
     }
 
