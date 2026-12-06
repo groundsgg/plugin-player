@@ -6,45 +6,123 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Each online player's chosen language, held in memory so the render path (every message, every
- * tick) never makes a network call. Loaded from service-player on join, updated by `/lang`, dropped
- * on disconnect. A player who is absent here has set no preference — the caller uses the client's
+ * Each online player's chosen language, held in memory so the render path never makes a network
+ * call. The entry belongs to one connection. If it has no preference, callers use the client's
  * announced locale.
  */
 class PlayerLocaleCache {
-    private val cache = ConcurrentHashMap<UUID, Locale>()
+    private val cache = ConcurrentHashMap<UUID, Entry>()
 
-    fun get(playerId: UUID): Locale? = cache[playerId]
+    private data class Entry(
+        val player: Player? = null,
+        val locale: Locale? = null,
+        val pendingRead: Read? = null,
+        val pendingWrite: Write? = null,
+        val refreshAfterWrite: Boolean = false,
+    )
 
-    fun set(playerId: UUID, locale: Locale) {
-        cache[playerId] = locale
+    internal class Read(val player: Player)
+
+    internal class Write(val playerId: UUID)
+
+    fun get(playerId: UUID): Locale? = cache[playerId]?.locale
+
+    internal fun register(player: Player): Boolean {
+        val connection = Entry(player)
+        val entry =
+            cache.compute(player.uniqueId) { _, current ->
+                if (player.isActive && current?.player !== player) connection else current
+            }
+        return entry === connection
+    }
+
+    internal fun beginRefresh(
+        player: Player,
+        readerAvailable: Boolean = true,
+        deferWhileWriting: Boolean = false,
+    ): Read? {
+        val read = Read(player)
+        val entry =
+            cache.computeIfPresent(player.uniqueId) { _, current ->
+                when {
+                    current.player !== player || !player.isActive -> current
+                    current.pendingWrite != null ->
+                        if (deferWhileWriting) current.copy(refreshAfterWrite = true) else current
+                    readerAvailable -> current.copy(pendingRead = read)
+                    else -> current
+                }
+            }
+        return read.takeIf { entry?.pendingRead === it }
+    }
+
+    internal fun isPending(read: Read): Boolean =
+        read.player.isActive && cache[read.player.uniqueId]?.pendingRead === read
+
+    internal fun applyRead(read: Read, locale: Locale?) {
+        val player = read.player
+        cache.computeIfPresent(player.uniqueId) { _, current ->
+            if (current.pendingRead === read && player.isActive) {
+                player.effectiveLocale = locale
+                current.copy(locale = locale, pendingRead = null)
+            } else {
+                current
+            }
+        }
+    }
+
+    internal fun discardRead(read: Read) {
+        cache.computeIfPresent(read.player.uniqueId) { _, current ->
+            if (current.pendingRead === read) current.copy(pendingRead = null) else current
+        }
     }
 
     /**
-     * Records [player]'s chosen language and makes it their effective locale in Velocity.
-     *
-     * The effective locale is what Velocity renders translatable messages with on the way out
-     * (`GlobalTranslator`), and what a player's `Identity.LOCALE` pointer reports — so setting it
-     * here carries the choice into every plugin on this proxy, including messages relayed from
-     * another proxy, without each of them consulting this cache.
+     * Records the chosen language and makes it the connection's effective locale. Velocity uses it
+     * for translatable messages and the player's `Identity.LOCALE` pointer, including messages
+     * relayed from another proxy. The choice supersedes earlier reads and fences refreshes while
+     * the preference write is pending.
      */
-    fun choose(player: Player, locale: Locale) {
-        set(player.uniqueId, locale)
-        player.effectiveLocale = locale
+    internal fun choose(player: Player, locale: Locale): Write? {
+        val write = Write(player.uniqueId)
+        val entry =
+            cache.compute(player.uniqueId) { _, current ->
+                if (player.isActive && (current?.player == null || current.player === player)) {
+                    player.effectiveLocale = locale
+                    Entry(
+                        player,
+                        locale,
+                        pendingWrite = write,
+                        refreshAfterWrite = current?.refreshAfterWrite == true,
+                    )
+                } else {
+                    current
+                }
+            }
+        return write.takeIf { entry?.pendingWrite === it }
     }
 
-    /**
-     * Undoes [choose]: [player] follows the language their client announces again. Dropping the
-     * cache entry alone is not enough — the effective locale would keep the old choice until they
-     * log in again; null makes Velocity fall back to the client's own.
-     */
-    fun followClient(player: Player) {
-        remove(player.uniqueId)
-        player.effectiveLocale = null
+    internal fun isPending(write: Write): Boolean = cache[write.playerId]?.pendingWrite === write
+
+    internal fun completeWrite(write: Write, persisted: Boolean = false): Player? {
+        var refresh: Player? = null
+        cache.computeIfPresent(write.playerId) { _, current ->
+            when {
+                current.pendingWrite !== write -> current
+                current.player == null -> null
+                else -> {
+                    if (persisted && current.refreshAfterWrite) refresh = current.player
+                    current.copy(pendingWrite = null, refreshAfterWrite = false)
+                }
+            }
+        }
+        return refresh
     }
 
-    fun remove(playerId: UUID) {
-        cache.remove(playerId)
+    internal fun remove(player: Player) {
+        cache.computeIfPresent(player.uniqueId) { _, current ->
+            if (current.player !== player) current
+            else current.pendingWrite?.let { Entry(pendingWrite = it) }
+        }
     }
 
     fun clear() {
