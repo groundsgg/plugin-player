@@ -41,6 +41,8 @@ import net.minestom.server.event.player.PlayerSettingsChangeEvent
 import net.minestom.server.event.player.PlayerSpawnEvent
 import net.minestom.server.item.Material
 import net.minestom.server.network.packet.client.play.ClientAdvancementTabPacket
+import net.minestom.server.network.packet.server.common.ShowDialogPacket
+import net.minestom.server.network.packet.server.play.BundlePacket
 import net.minestom.server.network.packet.server.play.CloseWindowPacket
 import net.minestom.server.tag.Tag
 import net.minestom.server.timer.Task
@@ -145,19 +147,19 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
                 onSidebarSaved = sidebar::saved,
             )
         this.menu = menu
-        // An empty advancements screen sends no OPENED_TAB packet. Publish one visible root
-        // on each backend so the normal advancements key (L by default) can open Settings.
+        // An empty advancements screen sends no OPENED_TAB packet. Keep a tab with a
+        // background, but hide its unachieved root widget while Settings loads.
         val root =
             AdvancementRoot(
-                    Component.translatable("key.advancements"),
+                    Component.empty(),
                     Component.empty(),
                     Material.COMPARATOR,
                     FrameType.TASK,
                     0f,
                     0f,
-                    "minecraft:gui/advancements/backgrounds/stone",
+                    "grounds:gui/settings_shortcut",
                 )
-                .apply { setAchieved(true) }
+                .apply { setHidden(true) }
         val shortcutTab = MinecraftServer.getAdvancementManager().createTab(SHORTCUT_TAB, root)
         this.shortcutTab = shortcutTab
         val node = ctx.eventNode("grounds-settings")
@@ -166,10 +168,11 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
             val packet = event.packet as? ClientAdvancementTabPacket ?: return@addListener
             if (packet.action() == AdvancementAction.OPENED_TAB) {
                 event.isCancelled = true
-                // Dialogs remember the previous screen. Dismiss advancements first, otherwise
-                // Escape/Done restores it and its OPENED_TAB packet reopens Settings.
-                event.player.sendPacket(CloseWindowPacket(0))
+                MinestomSettings.beginShortcut(event.player)
                 menu.open(event.player)
+            } else if (MinestomSettings.cancelShortcut(event.player)) {
+                // Escape/Done during loading must also invalidate the pending menu read.
+                menu.forget(event.player)
             }
         }
         node.addListener(PlayerCustomClickEvent::class.java) { menu.onClick(it.player, it.key) }
@@ -180,6 +183,7 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
             languageRead.run()
         }
         node.addListener(PlayerDisconnectEvent::class.java) {
+            MinestomSettings.clearShortcut(it.player)
             shortcutTab.removeViewer(it.player)
             sidebar.disconnect(it.player)
             languages.disconnect(it.player)
@@ -228,7 +232,12 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
     private fun register(name: String, open: (Player) -> Unit) {
         val command =
             Command(name).apply {
-                setDefaultExecutor { sender, _ -> (sender as? Player)?.let(open) }
+                setDefaultExecutor { sender, _ ->
+                    (sender as? Player)?.let { player ->
+                        MinestomSettings.clearShortcut(player)
+                        open(player)
+                    }
+                }
             }
         MinecraftServer.getCommandManager().register(command)
         commands += command
@@ -244,6 +253,33 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
 }
 
 internal object MinestomSettings : SettingsPlatform<Player> {
+    private val SHORTCUT_PENDING = Tag.Boolean("grounds:settings-shortcut-pending")
+    private val SHORTCUT_CANCELLED = Tag.Boolean("grounds:settings-shortcut-cancelled")
+
+    internal fun beginShortcut(player: Player) {
+        player.removeTag(SHORTCUT_CANCELLED)
+        player.setTag(SHORTCUT_PENDING, true)
+    }
+
+    internal fun cancelShortcut(player: Player): Boolean {
+        if (player.getTag(SHORTCUT_PENDING) != true) return false
+        player.removeTag(SHORTCUT_PENDING)
+        // Also suppress a load whose owner callback had not run when Escape arrived.
+        player.setTag(SHORTCUT_CANCELLED, true)
+        return true
+    }
+
+    internal fun clearShortcut(player: Player) {
+        player.removeTag(SHORTCUT_PENDING)
+        player.removeTag(SHORTCUT_CANCELLED)
+    }
+
+    private fun dismissShortcut(player: Player) {
+        if (player.getTag(SHORTCUT_PENDING) != true) return
+        player.removeTag(SHORTCUT_PENDING)
+        player.sendPacket(CloseWindowPacket(0))
+    }
+
     override fun id(player: Player): UUID = player.uuid
 
     override fun isCurrent(player: Player): Boolean =
@@ -253,7 +289,25 @@ internal object MinestomSettings : SettingsPlatform<Player> {
         player.scheduleNextTick { action() }
     }
 
-    override fun show(player: Player, dialog: SettingsDialog) = player.showDialog(dialog(dialog))
+    override fun show(player: Player, dialog: SettingsDialog) {
+        if (player.getTag(SHORTCUT_CANCELLED) == true) return
+        val rendered = dialog(dialog)
+        if (player.getTag(SHORTCUT_PENDING) == true) {
+            player.removeTag(SHORTCUT_PENDING)
+            // A protocol bundle makes the client close the bridge and open Settings in one
+            // operation, even if the network splits the payload between frames.
+            player.sendPackets(
+                BundlePacket(),
+                CloseWindowPacket(0),
+                ShowDialogPacket(Dialog.unwrap(rendered)),
+                BundlePacket(),
+            )
+        } else {
+            player.showDialog(rendered)
+        }
+    }
+
+    override fun openFailed(player: Player) = dismissShortcut(player)
 
     override fun close(player: Player) = player.closeDialog()
 

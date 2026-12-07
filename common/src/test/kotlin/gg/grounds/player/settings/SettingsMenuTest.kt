@@ -347,6 +347,18 @@ class SettingsMenuTest {
     }
 
     @Test
+    fun `failed initial reads dismiss a loading shortcut on the owner scheduler`() {
+        val player = TestPlayer()
+        withMenu { menu, platform, backend ->
+            backend.localeStatus = 503
+            menu.open(player)
+            assertEquals(player, platform.failedOpens.takeNext())
+            assertTrue("cannot be loaded right now" in plain.serialize(player.errors.takeNext()))
+            assertTrue(platform.shown.isEmpty())
+        }
+    }
+
+    @Test
     fun `a player at capacity gets feedback without a ninth optimistic save`() {
         val player = TestPlayer()
         val firstPut = CompletableFuture<Unit>()
@@ -607,6 +619,13 @@ class SettingsMenuTest {
 
         override fun close(player: TestPlayer) {}
 
+        val failedOpens = LinkedBlockingQueue<TestPlayer>()
+
+        override fun openFailed(player: TestPlayer) {
+            assertTrue(inOwner.get(), "Loading UI must be dismissed on the player's scheduler")
+            failedOpens.add(player)
+        }
+
         override fun sendPluginMessage(player: TestPlayer, channel: String, message: ByteArray) {}
     }
 
@@ -614,6 +633,7 @@ class SettingsMenuTest {
         private val executor = Executors.newCachedThreadPool()
         @Volatile var beforeLocaleResponse: (UUID) -> Unit = {}
         @Volatile var localeFor: (UUID) -> String = { "en" }
+        @Volatile var localeStatus = 200
         @Volatile var allowVoiceWrite: (UUID, VoicePreferences) -> Boolean = { _, _ -> true }
         val voices = ConcurrentHashMap<UUID, VoicePreferences>()
         val voiceWrites = LinkedBlockingQueue<Pair<UUID, VoicePreferences>>()
@@ -627,6 +647,7 @@ class SettingsMenuTest {
                     val body =
                         when {
                             path.endsWith("/locale") -> {
+                                status = localeStatus
                                 val locale = localeFor(id)
                                 beforeLocaleResponse(id)
                                 """{"locale":"$locale"}"""

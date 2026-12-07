@@ -38,15 +38,15 @@ import net.minestom.server.event.player.PlayerSpawnEvent
 import net.minestom.server.instance.Instance
 import net.minestom.server.network.packet.client.play.ClientAdvancementTabPacket
 import net.minestom.server.network.packet.server.SendablePacket
+import net.minestom.server.network.packet.server.common.ShowDialogPacket
 import net.minestom.server.network.packet.server.play.AdvancementsPacket
+import net.minestom.server.network.packet.server.play.BundlePacket
 import net.minestom.server.network.packet.server.play.CloseWindowPacket
 import net.minestom.server.network.player.GameProfile
 import net.minestom.server.network.player.PlayerConnection
 import net.minestom.server.registry.RegistryTranscoder
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.mockito.ArgumentMatchers.any
-import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 
 class MinestomSettingsTest {
@@ -162,14 +162,8 @@ class MinestomSettingsTest {
     fun `spawn publishes a silent settings tab and disconnect removes its viewer`() {
         MinecraftServer.init()
         val module = GroundsSettingsModule()
-        val connection = mock(PlayerConnection::class.java)
-        val packets = mutableListOf<SendablePacket>()
-        doAnswer { invocation ->
-                packets += invocation.getArgument<SendablePacket>(0)
-                null
-            }
-            .`when`(connection)
-            .sendPacket(any())
+        val connection = RecordingConnection()
+        val packets = connection.packets
         val player = Player(connection, GameProfile(UUID.randomUUID(), "ShortcutTest"))
         try {
             module.install(context())
@@ -179,8 +173,12 @@ class MinestomSettingsTest {
                 assertNotNull(MinecraftServer.getAdvancementManager().getTab("grounds:settings"))
             assertTrue(tab.isViewer(player))
             assertFalse(tab.root.hasToast())
-            assertFalse(tab.root.isHidden)
-            assertTrue(tab.root.isAchieved)
+            assertTrue(tab.root.isHidden, "The shortcut must not draw an advancement widget")
+            assertFalse(
+                tab.root.isAchieved,
+                "Completing a hidden advancement makes its widget visible",
+            )
+            assertEquals(Component.empty(), tab.root.title)
             val display =
                 assertNotNull(
                     packets
@@ -192,7 +190,7 @@ class MinestomSettingsTest {
                         .displayData()
                 )
             // Minecraft only creates an advancement tab when its root has a background.
-            assertNotNull(display.backgroundTexture())
+            assertEquals("grounds:gui/settings_shortcut", display.backgroundTexture())
             assertTrue(display.flags() and 1 != 0)
 
             // Instance changes must not register another tab or lose the shortcut.
@@ -210,14 +208,8 @@ class MinestomSettingsTest {
     fun `advancement open packets are consumed repeatedly but close packets are ignored`() {
         MinecraftServer.init()
         val module = GroundsSettingsModule()
-        val connection = mock(PlayerConnection::class.java)
-        val packets = mutableListOf<SendablePacket>()
-        doAnswer { invocation ->
-                packets += invocation.getArgument<SendablePacket>(0)
-                null
-            }
-            .`when`(connection)
-            .sendPacket(any())
+        val connection = RecordingConnection()
+        val packets = connection.packets
         val player = Player(connection, GameProfile(UUID.randomUUID(), "ShortcutTest"))
         try {
             module.install(context())
@@ -233,9 +225,29 @@ class MinestomSettingsTest {
                     "Settings must consume each advancement screen opening",
                 )
                 assertEquals(
-                    it + 1,
+                    it,
                     packets.filterIsInstance<CloseWindowPacket>().size,
-                    "Dismiss the advancement screen before opening a dialog, so Escape cannot restore it",
+                    "Keep the masked screen until Settings is ready instead of flashing back to the world",
+                )
+                val dialog =
+                    SettingsDialog(
+                        Component.text("Settings"),
+                        Component.empty(),
+                        300,
+                        Component.text("Done"),
+                        Key.key("grounds", "menu/close"),
+                    )
+                MinestomSettings.show(player, dialog)
+                assertEquals(it + 1, packets.filterIsInstance<CloseWindowPacket>().size)
+                assertEquals<List<Class<*>>>(
+                    listOf(
+                        BundlePacket::class.java,
+                        CloseWindowPacket::class.java,
+                        ShowDialogPacket::class.java,
+                        BundlePacket::class.java,
+                    ),
+                    packets.takeLast(4).map { it.javaClass },
+                    "Close and ShowDialog must be processed as one client bundle",
                 )
                 val closed =
                     PlayerPacketEvent(
@@ -244,10 +256,88 @@ class MinestomSettingsTest {
                     )
                 EventDispatcher.call(closed)
                 assertFalse(closed.isCancelled, "Closing the screen must not reopen Settings")
+                val beforeUpdate = packets.filterIsInstance<CloseWindowPacket>().size
+                MinestomSettings.show(player, dialog)
+                assertEquals(
+                    beforeUpdate,
+                    packets.filterIsInstance<CloseWindowPacket>().size,
+                    "Updating an existing dialog must keep its screen and cursor",
+                )
             }
         } finally {
             module.stop()
         }
+    }
+
+    @Test
+    fun `Escape while loading prevents a late dialog and a fresh shortcut can open again`() {
+        MinecraftServer.init()
+        val module = GroundsSettingsModule()
+        val connection = RecordingConnection()
+        val packets = connection.packets
+        val player = Player(connection, GameProfile(UUID.randomUUID(), "ShortcutCancel"))
+        val dialog =
+            SettingsDialog(
+                Component.text("Settings"),
+                Component.empty(),
+                300,
+                Component.text("Done"),
+                Key.key("grounds", "menu/close"),
+            )
+        try {
+            module.install(context())
+            fun press() =
+                EventDispatcher.call(
+                    PlayerPacketEvent(
+                        player,
+                        ClientAdvancementTabPacket(AdvancementAction.OPENED_TAB, "grounds:settings"),
+                    )
+                )
+            press()
+            EventDispatcher.call(
+                PlayerPacketEvent(
+                    player,
+                    ClientAdvancementTabPacket(AdvancementAction.CLOSED_SCREEN, null),
+                )
+            )
+            MinestomSettings.show(player, dialog)
+            assertTrue(packets.isEmpty(), "A cancelled read must not show a late dialog")
+            // Explicit commands must work after cancelling the keyboard shortcut too.
+            MinecraftServer.getCommandManager().execute(player, "settings")
+            MinestomSettings.show(player, dialog)
+            assertEquals(1, packets.size)
+            packets.clear()
+            press()
+            MinestomSettings.show(player, dialog)
+            assertEquals(4, packets.size)
+            assertTrue(packets[1] is CloseWindowPacket)
+        } finally {
+            module.stop()
+        }
+    }
+
+    @Test
+    fun `a failed shortcut dismisses only its loading screen`() {
+        MinecraftServer.init()
+        val connection = RecordingConnection()
+        val packets = connection.packets
+        val player = Player(connection, GameProfile(UUID.randomUUID(), "ShortcutFailure"))
+        MinestomSettings.beginShortcut(player)
+        MinestomSettings.openFailed(player)
+        assertEquals(1, packets.size)
+        assertTrue(packets.single() is CloseWindowPacket)
+        MinestomSettings.openFailed(player)
+        assertEquals(1, packets.size, "An existing dialog must not close when another load fails")
+    }
+
+    private class RecordingConnection : PlayerConnection() {
+        val packets = mutableListOf<SendablePacket>()
+
+        override fun sendPacket(packet: SendablePacket) {
+            packets += packet
+        }
+
+        override fun getRemoteAddress() = InetSocketAddress("127.0.0.1", 0)
     }
 
     private fun context(): GroundsServerContext =

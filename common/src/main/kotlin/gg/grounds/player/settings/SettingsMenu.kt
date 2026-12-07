@@ -196,6 +196,7 @@ class SettingsMenu<P : Audience>(
                 }
             if (result == null) {
                 session.read = null
+                platform.openFailed(player)
                 messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
                 return@onOwner
             }
@@ -206,6 +207,7 @@ class SettingsMenu<P : Audience>(
                     session.read = null
                     if (failure != null) {
                         logger.warn("Failed to load settings (playerId={})", id, failure)
+                        platform.openFailed(player)
                         messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
                     } else {
                         state.tab = read.tab

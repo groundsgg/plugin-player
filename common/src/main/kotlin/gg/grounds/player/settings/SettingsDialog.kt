@@ -34,6 +34,9 @@ interface SettingsPlatform<P> {
 
     fun close(player: P)
 
+    /** Dismiss a loading shortcut when opening fails, without closing an existing dialog. */
+    fun openFailed(player: P) {}
+
     fun sendPluginMessage(player: P, channel: String, message: ByteArray)
 }
 
