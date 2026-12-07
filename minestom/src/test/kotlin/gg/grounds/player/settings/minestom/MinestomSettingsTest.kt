@@ -18,23 +18,35 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.nbt.api.BinaryTagHolder
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import net.minestom.server.MinecraftServer
+import net.minestom.server.advancements.AdvancementAction
 import net.minestom.server.codec.Transcoder
 import net.minestom.server.dialog.Dialog
 import net.minestom.server.entity.Player
 import net.minestom.server.event.EventDispatcher
 import net.minestom.server.event.EventNode
 import net.minestom.server.event.player.AsyncPlayerConfigurationEvent
+import net.minestom.server.event.player.PlayerDisconnectEvent
+import net.minestom.server.event.player.PlayerPacketEvent
+import net.minestom.server.event.player.PlayerSpawnEvent
+import net.minestom.server.instance.Instance
+import net.minestom.server.network.packet.client.play.ClientAdvancementTabPacket
+import net.minestom.server.network.packet.server.SendablePacket
+import net.minestom.server.network.packet.server.play.AdvancementsPacket
+import net.minestom.server.network.packet.server.play.CloseWindowPacket
 import net.minestom.server.network.player.GameProfile
 import net.minestom.server.network.player.PlayerConnection
 import net.minestom.server.registry.RegistryTranscoder
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 
 class MinestomSettingsTest {
@@ -144,6 +156,98 @@ class MinestomSettingsTest {
         assertTrue(attached())
         module.stop()
         assertFalse(attached())
+    }
+
+    @Test
+    fun `spawn publishes a silent settings tab and disconnect removes its viewer`() {
+        MinecraftServer.init()
+        val module = GroundsSettingsModule()
+        val connection = mock(PlayerConnection::class.java)
+        val packets = mutableListOf<SendablePacket>()
+        doAnswer { invocation ->
+                packets += invocation.getArgument<SendablePacket>(0)
+                null
+            }
+            .`when`(connection)
+            .sendPacket(any())
+        val player = Player(connection, GameProfile(UUID.randomUUID(), "ShortcutTest"))
+        try {
+            module.install(context())
+            val instance = mock(Instance::class.java)
+            EventDispatcher.call(PlayerSpawnEvent(player, instance, true))
+            val tab =
+                assertNotNull(MinecraftServer.getAdvancementManager().getTab("grounds:settings"))
+            assertTrue(tab.isViewer(player))
+            assertFalse(tab.root.hasToast())
+            assertFalse(tab.root.isHidden)
+            assertTrue(tab.root.isAchieved)
+            val display =
+                assertNotNull(
+                    packets
+                        .filterIsInstance<AdvancementsPacket>()
+                        .single()
+                        .advancementMappings()
+                        .single()
+                        .value()
+                        .displayData()
+                )
+            // Minecraft only creates an advancement tab when its root has a background.
+            assertNotNull(display.backgroundTexture())
+            assertTrue(display.flags() and 1 != 0)
+
+            // Instance changes must not register another tab or lose the shortcut.
+            EventDispatcher.call(PlayerSpawnEvent(player, instance, false))
+            assertEquals(1, tab.viewers.size)
+            EventDispatcher.call(PlayerDisconnectEvent(player))
+            assertTrue(tab.viewers.isEmpty())
+        } finally {
+            module.stop()
+        }
+        assertEquals(null, MinecraftServer.getAdvancementManager().getTab("grounds:settings"))
+    }
+
+    @Test
+    fun `advancement open packets are consumed repeatedly but close packets are ignored`() {
+        MinecraftServer.init()
+        val module = GroundsSettingsModule()
+        val connection = mock(PlayerConnection::class.java)
+        val packets = mutableListOf<SendablePacket>()
+        doAnswer { invocation ->
+                packets += invocation.getArgument<SendablePacket>(0)
+                null
+            }
+            .`when`(connection)
+            .sendPacket(any())
+        val player = Player(connection, GameProfile(UUID.randomUUID(), "ShortcutTest"))
+        try {
+            module.install(context())
+            repeat(2) {
+                val opened =
+                    PlayerPacketEvent(
+                        player,
+                        ClientAdvancementTabPacket(AdvancementAction.OPENED_TAB, "grounds:settings"),
+                    )
+                EventDispatcher.call(opened)
+                assertTrue(
+                    opened.isCancelled,
+                    "Settings must consume each advancement screen opening",
+                )
+                assertEquals(
+                    it + 1,
+                    packets.filterIsInstance<CloseWindowPacket>().size,
+                    "Dismiss the advancement screen before opening a dialog, so Escape cannot restore it",
+                )
+                val closed =
+                    PlayerPacketEvent(
+                        player,
+                        ClientAdvancementTabPacket(AdvancementAction.CLOSED_SCREEN, null),
+                    )
+                EventDispatcher.call(closed)
+                assertFalse(closed.isCancelled, "Closing the screen must not reopen Settings")
+            }
+        } finally {
+            module.stop()
+        }
     }
 
     private fun context(): GroundsServerContext =
