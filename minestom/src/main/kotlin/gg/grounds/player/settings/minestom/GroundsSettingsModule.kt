@@ -17,7 +17,12 @@ import gg.grounds.runtime.ServerType
 import java.util.UUID
 import java.util.concurrent.Executors
 import net.kyori.adventure.nbt.CompoundBinaryTag
+import net.kyori.adventure.text.Component
 import net.minestom.server.MinecraftServer
+import net.minestom.server.advancements.AdvancementAction
+import net.minestom.server.advancements.AdvancementRoot
+import net.minestom.server.advancements.AdvancementTab
+import net.minestom.server.advancements.FrameType
 import net.minestom.server.command.builder.Command
 import net.minestom.server.dialog.Dialog
 import net.minestom.server.dialog.DialogAction
@@ -31,7 +36,12 @@ import net.minestom.server.event.EventNode
 import net.minestom.server.event.player.AsyncPlayerConfigurationEvent
 import net.minestom.server.event.player.PlayerCustomClickEvent
 import net.minestom.server.event.player.PlayerDisconnectEvent
+import net.minestom.server.event.player.PlayerPacketEvent
 import net.minestom.server.event.player.PlayerSettingsChangeEvent
+import net.minestom.server.event.player.PlayerSpawnEvent
+import net.minestom.server.item.Material
+import net.minestom.server.network.packet.client.play.ClientAdvancementTabPacket
+import net.minestom.server.network.packet.server.play.CloseWindowPacket
 import net.minestom.server.tag.Tag
 import net.minestom.server.timer.Task
 import net.minestom.server.timer.TaskSchedule
@@ -59,6 +69,7 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
     private var reconcile: Task? = null
     private var menu: SettingsMenu<Player>? = null
     private var node: EventNode<Event>? = null
+    private var shortcutTab: AdvancementTab? = null
     private val commands = mutableListOf<Command>()
 
     override fun install(ctx: GroundsServerContext) {
@@ -134,7 +145,33 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
                 onSidebarSaved = sidebar::saved,
             )
         this.menu = menu
+        // An empty advancements screen sends no OPENED_TAB packet. Publish one visible root
+        // on each backend so the normal advancements key (L by default) can open Settings.
+        val root =
+            AdvancementRoot(
+                    Component.translatable("key.advancements"),
+                    Component.empty(),
+                    Material.COMPARATOR,
+                    FrameType.TASK,
+                    0f,
+                    0f,
+                    "minecraft:gui/advancements/backgrounds/stone",
+                )
+                .apply { setAchieved(true) }
+        val shortcutTab = MinecraftServer.getAdvancementManager().createTab(SHORTCUT_TAB, root)
+        this.shortcutTab = shortcutTab
         val node = ctx.eventNode("grounds-settings")
+        node.addListener(PlayerSpawnEvent::class.java) { shortcutTab.addViewer(it.player) }
+        node.addListener(PlayerPacketEvent::class.java) { event ->
+            val packet = event.packet as? ClientAdvancementTabPacket ?: return@addListener
+            if (packet.action() == AdvancementAction.OPENED_TAB) {
+                event.isCancelled = true
+                // Dialogs remember the previous screen. Dismiss advancements first, otherwise
+                // Escape/Done restores it and its OPENED_TAB packet reopens Settings.
+                event.player.sendPacket(CloseWindowPacket(0))
+                menu.open(event.player)
+            }
+        }
         node.addListener(PlayerCustomClickEvent::class.java) { menu.onClick(it.player, it.key) }
         node.addListener(AsyncPlayerConfigurationEvent::class.java) {
             val visibilityRead = sidebar.connect(it.player)
@@ -143,6 +180,7 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
             languageRead.run()
         }
         node.addListener(PlayerDisconnectEvent::class.java) {
+            shortcutTab.removeViewer(it.player)
             sidebar.disconnect(it.player)
             languages.disconnect(it.player)
             menu.forget(it.player)
@@ -181,6 +219,8 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
         commands.clear()
         node?.let(MinecraftServer.getGlobalEventHandler()::removeChild)
         node = null
+        shortcutTab?.let { MinecraftServer.getAdvancementManager().removeTab(SHORTCUT_TAB) }
+        shortcutTab = null
         menu?.close()
         menu = null
     }
@@ -196,6 +236,7 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
 
     companion object {
         const val MODULE_ID = "grounds.settings"
+        private const val SHORTCUT_TAB = "grounds:settings"
 
         /** Set by plugin-chat once the proxy confirmed the player's pack draws the chat logo. */
         private val CHAT_FONT_READY = Tag.Boolean("grounds:chat-font-ready")
