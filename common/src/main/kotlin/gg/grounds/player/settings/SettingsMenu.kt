@@ -223,42 +223,37 @@ class SettingsMenu<P : Audience>(
             if (current()) client.sendAsync(request, worker)
             else CompletableFuture.failedFuture(CancellationException())
 
-        return read(client.readLocale(id)).thenCompose { locale ->
-            read(client.readRegion(id)).thenCompose { region ->
-                var flags = CompletableFuture.completedFuture(mutableMapOf<Flag, Boolean>())
-                for (flag in Flag.entries) {
-                    flags =
-                        flags.thenCompose { values ->
-                            read(client.readFlag(id, flag)).thenApply { value ->
-                                values.apply { put(flag, value) }
-                            }
-                        }
-                }
-                flags.thenCompose { values ->
-                    read(client.readVoice(id))
-                        .thenApplyAsync(
-                            { voice ->
-                                if (!current()) throw CancellationException()
-                                State(
-                                    language = languageIndex(locale),
-                                    region = region,
-                                    friendRequests = values.getValue(Flag.FRIEND_REQUESTS),
-                                    privateMessages = values.getValue(Flag.PRIVATE_MESSAGES),
-                                    live = liveRegions().map { it.lowercase() }.toSet(),
-                                    globalChat = values.getValue(Flag.GLOBAL_CHAT),
-                                    mentionSounds = values.getValue(Flag.MENTION_SOUNDS),
-                                    sidebar = values.getValue(Flag.SIDEBAR),
-                                    alerts =
-                                        Alert.entries.associateWith { values.getValue(it.flag) },
-                                    voice = voice,
-                                    voiceStatus = voiceChat()?.status(id),
-                                )
-                            },
-                            worker,
-                        )
-                }
-            }
-        }
+        val player = read(client.readPlayerSnapshot(id))
+        val social = read(client.readSocialSnapshot(id))
+        // Keep the player's lane until both snapshots settle, including after a failed read.
+        // A later save must not race unfinished requests from this snapshot.
+        return CompletableFuture.allOf(player, social)
+            .thenApplyAsync(
+                {
+                    if (!current()) throw CancellationException()
+                    val personal = player.join()
+                    val network = social.join()
+                    State(
+                        language = languageIndex(personal.locale),
+                        region = personal.region,
+                        friendRequests = network.friendRequests,
+                        privateMessages = network.privateMessages,
+                        live = liveRegions().map { it.lowercase() }.toSet(),
+                        globalChat = network.globalChat,
+                        mentionSounds = network.mentionSounds,
+                        sidebar = personal.sidebar,
+                        alerts =
+                            mapOf(
+                                Alert.FRIEND_ALERTS to network.friendAlerts,
+                                Alert.PARTY_INVITES to network.partyInvites,
+                                Alert.MATCH_SOUND to network.matchSounds,
+                            ),
+                        voice = network.voice,
+                        voiceStatus = voiceChat()?.status(id),
+                    )
+                },
+                worker,
+            )
     }
 
     /** Handles a custom click. Other handlers can claim keys outside this menu. */

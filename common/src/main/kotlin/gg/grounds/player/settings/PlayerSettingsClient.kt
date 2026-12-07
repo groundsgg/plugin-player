@@ -36,6 +36,73 @@ class PlayerSettingsClient(
 
     internal class Request<T>(val build: () -> HttpRequest, val decode: (JsonObject) -> T)
 
+    internal data class PlayerSnapshot(
+        val locale: String?,
+        val region: String?,
+        val sidebar: Boolean,
+    )
+
+    internal data class SocialSnapshot(
+        val friendRequests: Boolean,
+        val privateMessages: Boolean,
+        val globalChat: Boolean,
+        val mentionSounds: Boolean,
+        val friendAlerts: Boolean,
+        val partyInvites: Boolean,
+        val matchSounds: Boolean,
+        val voice: VoicePreferences,
+    )
+
+    internal fun readPlayerSnapshot(player: UUID) =
+        Request({ get("$playerServiceUrl/v1/players/$player/settings") }) { body ->
+            PlayerSnapshot(
+                locale = requiredNullableString(body, "locale"),
+                region = requiredNullableString(body, "region"),
+                sidebar = requiredBoolean(body, "sidebar"),
+            )
+        }
+
+    internal fun readSocialSnapshot(player: UUID) =
+        Request({ get("$socialServiceUrl/v1/social/players/$player/settings") }) { body ->
+            val voice = body.get("voice")
+            require(voice != null && voice.isJsonObject) {
+                "Invalid settings snapshot field: voice"
+            }
+            SocialSnapshot(
+                friendRequests = requiredBoolean(body, "friendRequests"),
+                privateMessages = requiredBoolean(body, "privateMessages"),
+                globalChat = requiredBoolean(body, "globalChat"),
+                mentionSounds = requiredBoolean(body, "mentionSounds"),
+                friendAlerts = requiredBoolean(body, "friendAlerts"),
+                partyInvites = requiredBoolean(body, "partyInvites"),
+                matchSounds = requiredBoolean(body, "matchSounds"),
+                voice =
+                    VoicePreferences(
+                        requiredBoolean(voice.asJsonObject, "partyVoice"),
+                        requiredBoolean(voice.asJsonObject, "hints"),
+                    ),
+            )
+        }
+
+    private fun requiredBoolean(body: JsonObject, name: String): Boolean {
+        val value = body.get(name)
+        require(value != null && value.isJsonPrimitive && value.asJsonPrimitive.isBoolean) {
+            "Invalid settings snapshot boolean: $name"
+        }
+        return value.asBoolean
+    }
+
+    private fun requiredNullableString(body: JsonObject, name: String): String? {
+        val value = body.get(name)
+        require(
+            value != null &&
+                (value.isJsonNull || value.isJsonPrimitive && value.asJsonPrimitive.isString)
+        ) {
+            "Invalid settings snapshot nullable string: $name"
+        }
+        return if (value.isJsonNull) null else value.asString
+    }
+
     /** The stored language tag, or null when the player follows their client's language. */
     fun locale(player: UUID): String? = send(readLocale(player))
 

@@ -79,6 +79,14 @@ class MentionSettingsFlowTest {
                     val path = exchange.requestURI.path
                     val body =
                         when {
+                            path.startsWith("/v1/players/") && path.endsWith("/settings") ->
+                                SettingsSnapshotFixtures.player()
+                            path.startsWith("/v1/social/players/") &&
+                                path.substringAfter("/players/").count { it == '/' } == 1 &&
+                                path.endsWith("/settings") ->
+                                SettingsSnapshotFixtures.social(
+                                    flags = arrayOf("mentionSounds" to enabled)
+                                )
                             path.endsWith("/mention-sounds/settings") -> {
                                 if (exchange.requestMethod == "PUT") {
                                     val value =

@@ -80,6 +80,11 @@ class LanguageSettingsFlowTest {
                     val path = exchange.requestURI.path
                     val body =
                         when {
+                            path.startsWith("/v1/players/") && path.endsWith("/settings") ->
+                                SettingsSnapshotFixtures.player(locale = language)
+                            path.startsWith("/v1/social/players/") &&
+                                path.substringAfter("/players/").count { it == '/' } == 1 &&
+                                path.endsWith("/settings") -> SettingsSnapshotFixtures.social()
                             path.endsWith("/locale") -> {
                                 if (exchange.requestMethod == "PUT") {
                                     val value =
