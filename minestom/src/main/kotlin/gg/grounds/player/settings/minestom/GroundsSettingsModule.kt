@@ -16,6 +16,7 @@ import gg.grounds.runtime.GroundsServerContext
 import gg.grounds.runtime.ServerType
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import net.kyori.adventure.nbt.CompoundBinaryTag
 import net.kyori.adventure.text.Component
 import net.minestom.server.MinecraftServer
@@ -40,7 +41,9 @@ import net.minestom.server.event.player.PlayerPacketEvent
 import net.minestom.server.event.player.PlayerSettingsChangeEvent
 import net.minestom.server.event.player.PlayerSpawnEvent
 import net.minestom.server.item.Material
+import net.minestom.server.network.packet.client.common.ClientPongPacket
 import net.minestom.server.network.packet.client.play.ClientAdvancementTabPacket
+import net.minestom.server.network.packet.server.common.PingPacket
 import net.minestom.server.network.packet.server.common.ShowDialogPacket
 import net.minestom.server.network.packet.server.play.BundlePacket
 import net.minestom.server.network.packet.server.play.CloseWindowPacket
@@ -165,14 +168,25 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
         val node = ctx.eventNode("grounds-settings")
         node.addListener(PlayerSpawnEvent::class.java) { shortcutTab.addViewer(it.player) }
         node.addListener(PlayerPacketEvent::class.java) { event ->
+            val pong = event.packet as? ClientPongPacket
+            if (pong != null) {
+                MinestomSettings.dispatch(event.player) {
+                    if (MinestomSettings.acceptPong(event.player, pong.id()))
+                        event.isCancelled = true
+                }
+                return@addListener
+            }
             val packet = event.packet as? ClientAdvancementTabPacket ?: return@addListener
             if (packet.action() == AdvancementAction.OPENED_TAB) {
                 event.isCancelled = true
-                MinestomSettings.beginShortcut(event.player)
-                menu.open(event.player)
-            } else if (MinestomSettings.cancelShortcut(event.player)) {
-                // Escape/Done during loading must also invalidate the pending menu read.
-                menu.forget(event.player)
+                MinestomSettings.dispatch(event.player) {
+                    if (MinestomSettings.beginShortcut(event.player))
+                        menu.openShortcut(event.player)
+                }
+            } else {
+                MinestomSettings.dispatch(event.player) {
+                    if (MinestomSettings.cancelShortcut(event.player)) menu.forget(event.player)
+                }
             }
         }
         node.addListener(PlayerCustomClickEvent::class.java) { menu.onClick(it.player, it.key) }
@@ -183,7 +197,7 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
             languageRead.run()
         }
         node.addListener(PlayerDisconnectEvent::class.java) {
-            MinestomSettings.clearShortcut(it.player)
+            MinestomSettings.forgetShortcut(it.player)
             shortcutTab.removeViewer(it.player)
             sidebar.disconnect(it.player)
             languages.disconnect(it.player)
@@ -255,29 +269,70 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
 internal object MinestomSettings : SettingsPlatform<Player> {
     private val SHORTCUT_PENDING = Tag.Boolean("grounds:settings-shortcut-pending")
     private val SHORTCUT_CANCELLED = Tag.Boolean("grounds:settings-shortcut-cancelled")
+    private val OPENING_DIALOG_ACTIVE = Tag.Boolean("grounds:settings-opening-dialog-active")
+    private val CURRENT_PROBE_AWAIT = Tag.Integer("grounds:settings-shortcut-current-probe")
+    private val OUTSTANDING_PROBES = Tag.Integer("grounds:settings-shortcut-probes").list()
+    private val IGNORE_NEXT_ADV_CLOSED = Tag.Boolean("grounds:settings-shortcut-ignore-close")
+    private val bridgeIds = AtomicInteger(Int.MIN_VALUE)
+    private const val MAX_OUTSTANDING_PROBES = 64
 
-    internal fun beginShortcut(player: Player) {
+    internal fun beginShortcut(player: Player): Boolean {
+        // A Pong need not have a Closed when an earlier bundle already closed advancements.
+        // A new client Open must never inherit that stale ignore marker.
+        player.removeTag(IGNORE_NEXT_ADV_CLOSED)
+        if (player.getTag(SHORTCUT_PENDING) == true || player.getTag(CURRENT_PROBE_AWAIT) != null)
+            return false
         player.removeTag(SHORTCUT_CANCELLED)
         player.setTag(SHORTCUT_PENDING, true)
-    }
-
-    internal fun cancelShortcut(player: Player): Boolean {
-        if (player.getTag(SHORTCUT_PENDING) != true) return false
-        player.removeTag(SHORTCUT_PENDING)
-        // Also suppress a load whose owner callback had not run when Escape arrived.
-        player.setTag(SHORTCUT_CANCELLED, true)
         return true
     }
 
-    internal fun clearShortcut(player: Player) {
-        player.removeTag(SHORTCUT_PENDING)
-        player.removeTag(SHORTCUT_CANCELLED)
+    internal fun acceptPong(player: Player, id: Int): Boolean {
+        val outstanding = player.getTag(OUTSTANDING_PROBES).orEmpty()
+        if (id !in outstanding) return false
+        val remaining = outstanding.filterNot { it == id }
+        if (remaining.isEmpty()) player.removeTag(OUTSTANDING_PROBES)
+        else player.setTag(OUTSTANDING_PROBES, remaining)
+        // The client sends this Pong before processing CloseWindow in the same bundle. Keep old
+        // probes across retries: their following synthetic Closed must not cancel a newer read.
+        player.setTag(IGNORE_NEXT_ADV_CLOSED, true)
+        if (player.getTag(CURRENT_PROBE_AWAIT) == id) player.removeTag(CURRENT_PROBE_AWAIT)
+        return true
     }
 
-    private fun dismissShortcut(player: Player) {
-        if (player.getTag(SHORTCUT_PENDING) != true) return
+    internal fun cancelShortcut(player: Player): Boolean {
+        if (player.getTag(IGNORE_NEXT_ADV_CLOSED) == true) {
+            player.removeTag(IGNORE_NEXT_ADV_CLOSED)
+            return false
+        }
+        if (player.getTag(SHORTCUT_PENDING) != true && player.getTag(CURRENT_PROBE_AWAIT) == null)
+            return false
+        val dialogSent =
+            player.getTag(OPENING_DIALOG_ACTIVE) == true ||
+                player.getTag(CURRENT_PROBE_AWAIT) != null
+        clearPhase(player)
+        // Do not clear cancellation when dismissing sent loading (or Ready before its Pong).
+        player.setTag(SHORTCUT_CANCELLED, true)
+        if (dialogSent) player.closeDialog()
+        return true
+    }
+
+    private fun clearPhase(player: Player) {
         player.removeTag(SHORTCUT_PENDING)
-        player.sendPacket(CloseWindowPacket(0))
+        player.removeTag(OPENING_DIALOG_ACTIVE)
+        player.removeTag(CURRENT_PROBE_AWAIT)
+        player.removeTag(IGNORE_NEXT_ADV_CLOSED)
+    }
+
+    internal fun clearShortcut(player: Player) {
+        clearPhase(player)
+        player.removeTag(SHORTCUT_CANCELLED)
+        // Outstanding own probes still identify their ordered synthetic Closed after a UI retry.
+    }
+
+    internal fun forgetShortcut(player: Player) {
+        clearShortcut(player)
+        player.removeTag(OUTSTANDING_PROBES)
     }
 
     override fun id(player: Player): UUID = player.uuid
@@ -286,30 +341,54 @@ internal object MinestomSettings : SettingsPlatform<Player> {
         MinecraftServer.getConnectionManager().getOnlinePlayerByUuid(player.uuid) === player
 
     override fun dispatch(player: Player, action: () -> Unit) {
-        player.scheduleNextTick { action() }
+        if (player.acquirable().isLocal) action() else player.scheduleNextTick { action() }
+    }
+
+    override fun showOpening(player: Player, dialog: SettingsDialog) {
+        if (
+            player.getTag(SHORTCUT_CANCELLED) == true ||
+                player.getTag(SHORTCUT_PENDING) != true ||
+                player.getTag(OPENING_DIALOG_ACTIVE) == true
+        )
+            return
+        player.setTag(OPENING_DIALOG_ACTIVE, true)
+        val pingId = bridgeIds.getAndIncrement()
+        player.setTag(CURRENT_PROBE_AWAIT, pingId)
+        player.setTag(
+            OUTSTANDING_PROBES,
+            (player.getTag(OUTSTANDING_PROBES).orEmpty() + pingId).takeLast(MAX_OUTSTANDING_PROBES),
+        )
+        // Replace the advancement bridge with the real loading dialog in one client operation.
+        player.sendPackets(
+            BundlePacket(),
+            PingPacket(pingId),
+            CloseWindowPacket(0),
+            ShowDialogPacket(Dialog.unwrap(dialog(dialog))),
+            BundlePacket(),
+        )
     }
 
     override fun show(player: Player, dialog: SettingsDialog) {
         if (player.getTag(SHORTCUT_CANCELLED) == true) return
-        val rendered = dialog(dialog)
-        if (player.getTag(SHORTCUT_PENDING) == true) {
-            player.removeTag(SHORTCUT_PENDING)
-            // A protocol bundle makes the client close the bridge and open Settings in one
-            // operation, even if the network splits the payload between frames.
-            player.sendPackets(
-                BundlePacket(),
-                CloseWindowPacket(0),
-                ShowDialogPacket(Dialog.unwrap(rendered)),
-                BundlePacket(),
-            )
-        } else {
-            player.showDialog(rendered)
+        player.removeTag(SHORTCUT_PENDING)
+        player.removeTag(OPENING_DIALOG_ACTIVE)
+        // Updating the existing dialog keeps its screen and cursor; never close the bridge here.
+        player.showDialog(dialog(dialog))
+    }
+
+    override fun openFailed(player: Player) {
+        if (player.getTag(SHORTCUT_PENDING) != true) return
+        if (player.getTag(OPENING_DIALOG_ACTIVE) == true) close(player)
+        else {
+            clearShortcut(player)
+            player.sendPacket(CloseWindowPacket(0))
         }
     }
 
-    override fun openFailed(player: Player) = dismissShortcut(player)
-
-    override fun close(player: Player) = player.closeDialog()
+    override fun close(player: Player) {
+        clearShortcut(player)
+        player.closeDialog()
+    }
 
     override fun sendPluginMessage(player: Player, channel: String, message: ByteArray) =
         player.sendPluginMessage(channel, message)

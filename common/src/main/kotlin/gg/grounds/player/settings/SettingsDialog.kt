@@ -32,9 +32,12 @@ interface SettingsPlatform<P> {
 
     fun show(player: P, dialog: SettingsDialog)
 
+    /** Present the real dialog while the initial settings snapshot is loading. */
+    fun showOpening(player: P, dialog: SettingsDialog) = show(player, dialog)
+
     fun close(player: P)
 
-    /** Dismiss a loading shortcut when opening fails, without closing an existing dialog. */
+    /** Dismiss only an unfinished loading shortcut, preserving a previously ready dialog. */
     fun openFailed(player: P) {}
 
     fun sendPluginMessage(player: P, channel: String, message: ByteArray)

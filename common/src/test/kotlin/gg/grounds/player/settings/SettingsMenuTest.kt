@@ -213,6 +213,148 @@ class SettingsMenuTest {
     }
 
     @Test
+    fun `shortcut shows the real loading dialog before held snapshots and updates the same geometry`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val requests = LinkedBlockingQueue<String>()
+        withMenu { menu, platform, backend ->
+            backend.beforeResponse = { path ->
+                requests.add(path)
+                release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.openShortcut(player)
+                val opening = platform.openings.takeNext().second
+                assertTrue("Loading your settings" in plain.serialize(opening.body))
+                assertFalse("Client default" in plain.serialize(opening.body))
+                assertFalse("On - click" in plain.serialize(opening.body))
+                assertTrue(bodyNodes(opening.body).none { it.clickEvent() != null })
+                menu.openShortcut(player)
+                assertTrue(
+                    platform.openings.isEmpty(),
+                    "A duplicate must not redraw the loading dialog",
+                )
+                repeat(2) { requests.takeNext() }
+                assertTrue(requests.isEmpty())
+                assertTrue(platform.shown.isEmpty())
+                release.complete(Unit)
+                val ready = platform.shown.takeNext().second
+                assertEquals(opening.width, ready.width)
+                assertEquals(plain.serialize(opening.title), plain.serialize(ready.title))
+                assertEquals(opening.close, ready.close)
+                assertEquals(
+                    opening.body.children().count { it == Component.newline() },
+                    ready.body.children().count { it == Component.newline() },
+                )
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun `loading layout is localized bounded and has no enabled navigation or saved values`() {
+        for ((language, text) in texts) {
+            for (tab in SettingsMenu.Tab.entries) {
+                val canvas = SettingsMenu.openingLayout(tab, text)
+                val ready =
+                    SettingsMenu.layout(SettingsMenu.State(0, null, true, true, tab = tab), text)
+                assertEquals(ready.width, canvas.width)
+                assertEquals(ready.lineCount, canvas.lineCount)
+                assertTrue(canvas.elements.none { it is Element.Hit })
+                assertTrue(
+                    canvas.elements.filterIsInstance<Element.Label>().all {
+                        it.x + it.width <= canvas.width
+                    },
+                    language,
+                )
+                assertTrue(
+                    canvas.elements.filterIsInstance<Element.Label>().any {
+                        it.text == text(SettingsMessage.SETTINGS_LOADING)
+                    }
+                )
+                ClientSim.assertWellFormed(canvas)
+                ClientSim.assertNoCoveredText(canvas)
+            }
+        }
+        assertEquals(4, texts.values.map { it(SettingsMessage.SETTINGS_LOADING) }.toSet().size)
+    }
+
+    @Test
+    fun `a shortcut upgrades an outstanding command read without another snapshot pair`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val requests = LinkedBlockingQueue<String>()
+        withMenu { menu, platform, backend ->
+            backend.beforeResponse = { path ->
+                requests.add(path)
+                release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.open(player)
+                repeat(2) { requests.takeNext() }
+                assertTrue(platform.openings.isEmpty())
+                menu.openShortcut(player)
+                platform.openings.takeNext()
+                release.complete(Unit)
+                assertEquals(player, platform.shown.takeNext().first)
+                assertTrue(requests.isEmpty())
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun `closing during loading presentation discards the registered read before HTTP starts`() {
+        val player = TestPlayer()
+        val requests = LinkedBlockingQueue<String>()
+        withMenu { menu, platform, backend ->
+            backend.beforeResponse = { requests.add(it) }
+            platform.onOpening = { _, dialog -> menu.onClick(player, dialog.close) }
+            menu.openShortcut(player)
+            assertEquals(player, platform.closed.takeNext())
+            // A second player completing proves the workers were free, rather than a timed sleep.
+            val other = TestPlayer()
+            menu.open(other)
+            assertEquals(other, platform.shown.takeNext().first)
+            assertEquals(2, requests.size)
+            assertTrue(requests.none { player.id.toString() in it })
+        }
+    }
+
+    @Test
+    fun `Escape closes a held loading dialog without a late reopen and a new shortcut can reopen`() {
+        val player = TestPlayer()
+        val entered = CompletableFuture<Unit>()
+        val release = CompletableFuture<Unit>()
+        withMenu { menu, platform, backend ->
+            backend.beforeLocaleResponse = {
+                if (entered.complete(Unit)) release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.openShortcut(player)
+                val opening = platform.openings.takeNext().second
+                entered.get(5, TimeUnit.SECONDS)
+                menu.onClick(player, opening.close)
+                assertEquals(player, platform.closed.takeNext())
+                menu.openShortcut(player)
+                platform.openings.takeNext()
+                release.complete(Unit)
+                assertEquals(player, platform.shown.takeNext().first)
+                assertTrue(platform.shown.isEmpty(), "The discarded old read must not reopen")
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
+    private fun bodyNodes(component: Component): Sequence<Component> = sequence {
+        yield(component)
+        component.children().forEach { yieldAll(bodyNodes(it)) }
+    }
+
+    @Test
     fun `the two service snapshots start before either response completes`() {
         val player = TestPlayer()
         val requests = LinkedBlockingQueue<String>()
@@ -646,7 +788,19 @@ class SettingsMenuTest {
             shown.add(player to dialog)
         }
 
-        override fun close(player: TestPlayer) {}
+        val openings = LinkedBlockingQueue<Pair<TestPlayer, SettingsDialog>>()
+        val closed = LinkedBlockingQueue<TestPlayer>()
+        var onOpening: (TestPlayer, SettingsDialog) -> Unit = { _, _ -> }
+
+        override fun showOpening(player: TestPlayer, dialog: SettingsDialog) {
+            assertTrue(inOwner.get(), "Loading must be presented on the player's scheduler")
+            openings.add(player to dialog)
+            onOpening(player, dialog)
+        }
+
+        override fun close(player: TestPlayer) {
+            closed.add(player)
+        }
 
         val failedOpens = LinkedBlockingQueue<TestPlayer>()
 

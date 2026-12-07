@@ -14,6 +14,7 @@ enum class SettingsMessage(
     SETTINGS_SAVE_BUSY("settings.save-busy", level = SystemLevel.ERROR),
     SETTINGS_SAVE_FAILED("settings.save-failed", level = SystemLevel.ERROR),
     SETTINGS_TITLE("settings.menu.title"),
+    SETTINGS_LOADING("settings.menu.loading"),
     SETTINGS_GENERAL("settings.menu.general"),
     SETTINGS_SOCIAL("settings.menu.social"),
     SETTINGS_LANGUAGE("settings.menu.language"),

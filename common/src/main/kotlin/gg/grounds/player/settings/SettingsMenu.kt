@@ -59,7 +59,7 @@ class SettingsMenu<P : Audience>(
         var state: State? = null
     }
 
-    private class Read(var tab: Tab)
+    private class Read(var tab: Tab, var openingShown: Boolean = false)
 
     internal class Change<T>(val value: T)
 
@@ -173,7 +173,12 @@ class SettingsMenu<P : Audience>(
         val key: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/${flag.path}")
     }
 
-    fun open(player: P, tab: Tab = Tab.GENERAL) =
+    fun open(player: P, tab: Tab = Tab.GENERAL) = open(player, tab, showOpening = false)
+
+    /** The advancement shortcut needs the real dialog before its settings have loaded. */
+    fun openShortcut(player: P) = open(player, Tab.GENERAL, showOpening = true)
+
+    private fun open(player: P, tab: Tab, showOpening: Boolean) =
         onOwner(player) {
             val id = platform.id(player)
             val session =
@@ -186,10 +191,14 @@ class SettingsMenu<P : Audience>(
                 } ?: return@onOwner
             session.read?.let {
                 it.tab = tab
+                if (showOpening) showOpening(session, it)
                 return@onOwner
             }
             val read = Read(tab)
             session.read = read
+            if (showOpening) showOpening(session, read)
+            // Showing the dialog may synchronously close it or replace this connection.
+            if (!registered(session) || session.read !== read) return@onOwner
             val result =
                 requests.submit(id) { worker ->
                     load(id, worker) { registered(session) && session.read === read }
@@ -473,6 +482,15 @@ class SettingsMenu<P : Audience>(
         }
     }
 
+    private fun showOpening(session: Session<P>, read: Read) {
+        if (read.openingShown) return
+        read.openingShown = true
+        session.state = null
+        tokens.forget(session.tokenOwner)
+        val text = textFor(messages, messages.localeOf(session.player))
+        platform.showOpening(session.player, dialog(openingLayout(read.tab, text), { it }, text))
+    }
+
     private fun show(session: Session<P>, state: State) {
         val player = session.player
         val text =
@@ -604,11 +622,8 @@ class SettingsMenu<P : Audience>(
         internal fun layout(state: State, text: (SettingsMessage) -> String): BodyCanvas {
             // Every tab is the region tab's size, so switching tabs never resizes the dialog. +2: a
             // glyph advances one px past its art, and the running width must never exceed the body
-            val c = BodyCanvas(CX + MenuArt.REGION_W + 2, MenuArt.TAB_H)
-            c.art(MenuArt.navPanel3, 0, 0)
-            c.art(MenuArt.contentLeft, CX, 0)
-            c.art(MenuArt.contentRight, CX + MenuArt.REGION_W / 2, 0)
-            nav(c, state, text)
+            val c = frame()
+            nav(c, state.tab, text)
             section(c, text(state.tab.label), 9)
             when (state.tab) {
                 Tab.GENERAL -> general(c, state, text)
@@ -709,27 +724,48 @@ class SettingsMenu<P : Audience>(
             }
         }
 
-        private fun nav(c: BodyCanvas, state: State, text: (SettingsMessage) -> String) {
+        private fun frame() =
+            BodyCanvas(CX + MenuArt.REGION_W + 2, MenuArt.TAB_H).apply {
+                art(MenuArt.navPanel3, 0, 0)
+                art(MenuArt.contentLeft, CX, 0)
+                art(MenuArt.contentRight, CX + MenuArt.REGION_W / 2, 0)
+            }
+
+        internal fun openingLayout(tab: Tab, text: (SettingsMessage) -> String): BodyCanvas =
+            frame().apply {
+                nav(this, tab, text, enabled = false)
+                section(this, text(tab.label), 9)
+                label(text(SettingsMessage.SETTINGS_LOADING), X + 6, ROW_Y + 5, NamedTextColor.GRAY)
+            }
+
+        private fun nav(
+            c: BodyCanvas,
+            selectedTab: Tab,
+            text: (SettingsMessage) -> String,
+            enabled: Boolean = true,
+        ) {
             Tab.entries.forEachIndexed { i, tab ->
                 val y = 9 + i * ROW_PITCH
-                val selected = tab == state.tab
+                val selected = tab == selectedTab
                 val label = text(tab.label)
                 c.art(if (selected) MenuArt.navSelected else MenuArt.navButton, NAV_X, y)
                 c.label(
                     label,
                     NAV_X + (MenuArt.NAV_BUTTON_W - MenuFonts.textWidth(label)) / 2 + 1,
                     y + 5,
-                    if (selected) DARK else NamedTextColor.WHITE,
+                    if (selected) DARK
+                    else if (enabled) NamedTextColor.WHITE else NamedTextColor.GRAY,
                     shadow = !selected,
                 )
-                c.hit(
-                    NAV_X,
-                    y,
-                    MenuArt.NAV_BUTTON_W,
-                    18,
-                    tab.key,
-                    Component.text(label, NamedTextColor.GRAY),
-                )
+                if (enabled)
+                    c.hit(
+                        NAV_X,
+                        y,
+                        MenuArt.NAV_BUTTON_W,
+                        18,
+                        tab.key,
+                        Component.text(label, NamedTextColor.GRAY),
+                    )
             }
         }
 

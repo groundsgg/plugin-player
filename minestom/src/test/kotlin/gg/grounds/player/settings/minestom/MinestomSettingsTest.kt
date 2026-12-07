@@ -36,8 +36,10 @@ import net.minestom.server.event.player.PlayerDisconnectEvent
 import net.minestom.server.event.player.PlayerPacketEvent
 import net.minestom.server.event.player.PlayerSpawnEvent
 import net.minestom.server.instance.Instance
+import net.minestom.server.network.packet.client.common.ClientPongPacket
 import net.minestom.server.network.packet.client.play.ClientAdvancementTabPacket
 import net.minestom.server.network.packet.server.SendablePacket
+import net.minestom.server.network.packet.server.common.PingPacket
 import net.minestom.server.network.packet.server.common.ShowDialogPacket
 import net.minestom.server.network.packet.server.play.AdvancementsPacket
 import net.minestom.server.network.packet.server.play.BundlePacket
@@ -205,7 +207,7 @@ class MinestomSettingsTest {
     }
 
     @Test
-    fun `advancement open packets are consumed repeatedly but close packets are ignored`() {
+    fun `advancement open packets are consumed and bridge close packets preserve the real dialog`() {
         MinecraftServer.init()
         val module = GroundsSettingsModule()
         val connection = RecordingConnection()
@@ -227,7 +229,7 @@ class MinestomSettingsTest {
                 assertEquals(
                     it,
                     packets.filterIsInstance<CloseWindowPacket>().size,
-                    "Keep the masked screen until Settings is ready instead of flashing back to the world",
+                    "A non-current connection must not present a dialog",
                 )
                 val dialog =
                     SettingsDialog(
@@ -237,17 +239,24 @@ class MinestomSettingsTest {
                         Component.text("Done"),
                         Key.key("grounds", "menu/close"),
                     )
-                MinestomSettings.show(player, dialog)
+                MinestomSettings.showOpening(player, dialog)
                 assertEquals(it + 1, packets.filterIsInstance<CloseWindowPacket>().size)
                 assertEquals<List<Class<*>>>(
                     listOf(
                         BundlePacket::class.java,
+                        PingPacket::class.java,
                         CloseWindowPacket::class.java,
                         ShowDialogPacket::class.java,
                         BundlePacket::class.java,
                     ),
-                    packets.takeLast(4).map { it.javaClass },
+                    packets.takeLast(5).map { it.javaClass },
                     "Close and ShowDialog must be processed as one client bundle",
+                )
+                EventDispatcher.call(
+                    PlayerPacketEvent(
+                        player,
+                        ClientPongPacket(packets.filterIsInstance<PingPacket>().last().id()),
+                    )
                 )
                 val closed =
                     PlayerPacketEvent(
@@ -308,9 +317,10 @@ class MinestomSettingsTest {
             assertEquals(1, packets.size)
             packets.clear()
             press()
-            MinestomSettings.show(player, dialog)
-            assertEquals(4, packets.size)
-            assertTrue(packets[1] is CloseWindowPacket)
+            MinestomSettings.showOpening(player, dialog)
+            assertEquals(5, packets.size)
+            assertTrue(packets[1] is PingPacket)
+            assertTrue(packets[2] is CloseWindowPacket)
         } finally {
             module.stop()
         }
