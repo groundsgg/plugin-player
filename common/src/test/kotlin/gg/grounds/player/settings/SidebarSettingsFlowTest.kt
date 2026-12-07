@@ -83,6 +83,11 @@ class SidebarSettingsFlowTest {
                     val path = exchange.requestURI.path
                     val body =
                         when {
+                            path.startsWith("/v1/players/") && path.endsWith("/settings") ->
+                                SettingsSnapshotFixtures.player(sidebar = enabled)
+                            path.startsWith("/v1/social/players/") &&
+                                path.substringAfter("/players/").count { it == '/' } == 1 &&
+                                path.endsWith("/settings") -> SettingsSnapshotFixtures.social()
                             path.endsWith("/sidebar") -> {
                                 if (exchange.requestMethod == "PUT") {
                                     val value =

@@ -83,6 +83,21 @@ class AlertSettingsFlowTest {
                     val path = exchange.requestURI.path
                     val body =
                         when {
+                            path.startsWith("/v1/players/") && path.endsWith("/settings") ->
+                                SettingsSnapshotFixtures.player()
+                            path.startsWith("/v1/social/players/") &&
+                                path.substringAfter("/players/").count { it == '/' } == 1 &&
+                                path.endsWith("/settings") ->
+                                SettingsSnapshotFixtures.social(
+                                    flags =
+                                        arrayOf(
+                                            when (setting) {
+                                                "friend-alerts" -> "friendAlerts"
+                                                "party-invites" -> "partyInvites"
+                                                else -> "matchSounds"
+                                            } to enabled
+                                        )
+                                )
                             path.endsWith("/$setting/settings") -> {
                                 if (exchange.requestMethod == "PUT") {
                                     val value =

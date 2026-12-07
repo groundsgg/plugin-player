@@ -213,6 +213,35 @@ class SettingsMenuTest {
     }
 
     @Test
+    fun `the two service snapshots start before either response completes`() {
+        val player = TestPlayer()
+        val requests = LinkedBlockingQueue<String>()
+        val release = CompletableFuture<Unit>()
+        withMenu { menu, platform, backend ->
+            backend.beforeResponse = { path ->
+                requests.add(path)
+                release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.open(player)
+                val paths = List(2) { requests.takeNext() }.toSet()
+                assertEquals(
+                    setOf(
+                        "/v1/players/${player.id}/settings",
+                        "/v1/social/players/${player.id}/settings",
+                    ),
+                    paths,
+                )
+                assertTrue(platform.shown.isEmpty(), "Settings must wait for the full snapshot")
+            } finally {
+                release.complete(Unit)
+            }
+            assertEquals(player, platform.shown.takeNext().first)
+            assertTrue(requests.isEmpty(), "Opening settings must issue exactly two HTTP reads")
+        }
+    }
+
+    @Test
     fun `identical opens share a read while another player can open independently`() {
         val first = TestPlayer()
         val second = TestPlayer()
@@ -631,6 +660,7 @@ class SettingsMenuTest {
 
     private class TestBackend : AutoCloseable {
         private val executor = Executors.newCachedThreadPool()
+        @Volatile var beforeResponse: (String) -> Unit = {}
         @Volatile var beforeLocaleResponse: (UUID) -> Unit = {}
         @Volatile var localeFor: (UUID) -> String = { "en" }
         @Volatile var localeStatus = 200
@@ -642,10 +672,21 @@ class SettingsMenuTest {
                 executor = this@TestBackend.executor
                 createContext("/") { exchange ->
                     val path = exchange.requestURI.path
+                    beforeResponse(path)
                     val id = UUID.fromString(path.substringAfter("/players/").substringBefore('/'))
                     var status = 200
                     val body =
                         when {
+                            path == "/v1/players/$id/settings" -> {
+                                status = localeStatus
+                                val locale = localeFor(id)
+                                beforeLocaleResponse(id)
+                                SettingsSnapshotFixtures.player(locale = locale)
+                            }
+                            path == "/v1/social/players/$id/settings" ->
+                                SettingsSnapshotFixtures.social(
+                                    voices[id] ?: VoicePreferences(true, true)
+                                )
                             path.endsWith("/locale") -> {
                                 status = localeStatus
                                 val locale = localeFor(id)

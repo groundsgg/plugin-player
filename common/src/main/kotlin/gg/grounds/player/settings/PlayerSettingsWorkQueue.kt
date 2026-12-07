@@ -19,8 +19,8 @@ internal class PlayerSettingsWorkQueue(
     private val lock = Any()
     private val lanes = HashMap<UUID, Lane>()
     private val ready = ArrayDeque<UUID>()
-    // Only admitted operations can submit preparation work. Each schedules one HTTP request at a
-    // time and returns its future without waiting for a worker or for a response.
+    // Only admitted operations can submit preparation work. Each schedules a fixed snapshot of at
+    // most two HTTP reads or one save and returns its future without waiting for a response.
     private val workers =
         Executors.newFixedThreadPool(maxActive) {
             Thread(it, "player-settings").apply { isDaemon = true }
