@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.12.0](https://github.com/groundsgg/plugin-player/compare/v1.11.0...v1.12.0) (2026-12-08)
+
+
+### Features
+
+* **settings:** open menu with the advancements key ([#104](https://github.com/groundsgg/plugin-player/issues/104)) ([1861b6c](https://github.com/groundsgg/plugin-player/commit/1861b6c2cb6ffc2bc5ac58ee50d065bc8709f5a6))
+
+
+### Bug Fixes
+
+* **player:** bound asynchronous session and settings work ([e6e0847](https://github.com/groundsgg/plugin-player/commit/e6e084773a4bd35fd0d06fd896d6c52f928dffa2))
+* preserve settings text during initial display ([#108](https://github.com/groundsgg/plugin-player/issues/108)) ([861de1a](https://github.com/groundsgg/plugin-player/commit/861de1abb94e57bf5e6f365dcdfe13510f34b7b5))
+* **settings:** hand off the shortcut directly to the dialog ([#105](https://github.com/groundsgg/plugin-player/issues/105)) ([3094e7f](https://github.com/groundsgg/plugin-player/commit/3094e7f6f6671d5e547af70a9a35244834d8ee9c))
+* show settings dialog before loading preferences ([#107](https://github.com/groundsgg/plugin-player/issues/107)) ([0a89cdf](https://github.com/groundsgg/plugin-player/commit/0a89cdf64cc1636bb4e2b953a1754dd101e35506))
+
+
+### Performance Improvements
+
+* batch settings menu reads by service ([#106](https://github.com/groundsgg/plugin-player/issues/106)) ([7176c0b](https://github.com/groundsgg/plugin-player/commit/7176c0baad3af1874478e8b771d78b73435d75f4))
+
 ## [1.11.0](https://github.com/groundsgg/plugin-player/compare/v1.10.2...v1.11.0) (2026-11-30)
 
 ### Features
