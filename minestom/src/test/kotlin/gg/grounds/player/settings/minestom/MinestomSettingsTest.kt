@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.nbt.api.BinaryTagHolder
@@ -53,6 +54,27 @@ import org.mockito.Mockito.mock
 
 class MinestomSettingsTest {
     @TempDir lateinit var temporary: Path
+
+    @Test
+    fun `loaded language belongs to the exact connection and follows client fallback`() {
+        MinecraftServer.init()
+        val id = UUID.randomUUID()
+        val player = Player(mock(PlayerConnection::class.java), GameProfile(id, "SettingsTest"))
+        val replacement =
+            Player(mock(PlayerConnection::class.java), GameProfile(id, "SettingsTest"))
+        assertNull(MinestomSettings.language(player))
+        MinestomSettings.languageLoaded(player, "de")
+        assertEquals("de", MinestomSettings.language(player)?.stored)
+        assertEquals(Locale.GERMAN, MinestomSettings.language(player)?.effective)
+        assertNull(MinestomSettings.language(replacement))
+        MinestomSettings.languageLoaded(player, null)
+        assertNull(MinestomSettings.language(player)?.stored)
+        assertEquals(player.locale ?: Locale.ENGLISH, MinestomSettings.language(player)?.effective)
+        MinestomSettings.clearShortcut(player)
+        assertNotNull(MinestomSettings.language(player))
+        MinestomSettings.forgetShortcut(player)
+        assertNull(MinestomSettings.language(player))
+    }
 
     @Test
     fun `the dialog encodes with the body's clicks and Done's close key`() {
@@ -137,6 +159,8 @@ class MinestomSettingsTest {
                     assertTrue(notifications.isEmpty())
                     player.scheduler().processTick()
                     assertEquals(Locale.FRENCH, SidebarLocale.localeOf(player))
+                    assertEquals("fr", MinestomSettings.language(player)?.stored)
+                    assertEquals(Locale.FRENCH, MinestomSettings.language(player)?.effective)
                     assertTrue(SidebarVisibility.isVisible(player))
                     assertEquals(listOf(Locale.FRENCH), notifications)
                 }

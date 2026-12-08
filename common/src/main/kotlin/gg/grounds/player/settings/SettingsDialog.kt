@@ -1,5 +1,6 @@
 package gg.grounds.player.settings
 
+import java.util.Locale
 import java.util.UUID
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
@@ -20,6 +21,13 @@ class SettingsDialog(
     val close: Key,
 )
 
+/** A language preference already loaded for this connection, including client-language fallback. */
+data class SettingsLanguage(
+    val stored: String?,
+    val effective: Locale,
+    val client: Locale = effective,
+)
+
 /** What [SettingsMenu] needs from the server engine it runs on. */
 interface SettingsPlatform<P> {
     fun id(player: P): UUID
@@ -29,6 +37,9 @@ interface SettingsPlatform<P> {
 
     /** Schedule the rest of the action on the player's owning game thread. */
     fun dispatch(player: P, action: () -> Unit)
+
+    /** Null means the connection has not loaded its language preference yet. */
+    fun language(player: P): SettingsLanguage? = null
 
     fun show(player: P, dialog: SettingsDialog)
 

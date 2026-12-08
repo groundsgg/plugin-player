@@ -253,6 +253,96 @@ class SettingsMenuTest {
     }
 
     @Test
+    fun `loaded language makes the first General view complete before snapshots arrive`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        withMenu { menu, platform, backend ->
+            platform.loadedLanguage = SettingsLanguage("de", Locale.GERMAN)
+            backend.localeFor = { "de" }
+            backend.beforeResponse = { release.get(5, TimeUnit.SECONDS) }
+            try {
+                menu.openShortcut(player)
+                val opening = platform.openings.takeNext().second
+                assertEquals("Deine Einstellungen", plain.serialize(opening.title))
+                assertEquals("Fertig", plain.serialize(opening.done))
+                assertTrue("Sprache" in plain.serialize(opening.body))
+                assertTrue("Deutsch" in plain.serialize(opening.body))
+                assertFalse("geladen" in plain.serialize(opening.body))
+                assertTrue(bodyNodes(opening.body).none { it.clickEvent() != null })
+                release.complete(Unit)
+                val ready = platform.shown.takeNext().second
+                assertEquals(plain.serialize(opening.title), plain.serialize(ready.title))
+                assertEquals(plain.serialize(opening.done), plain.serialize(ready.done))
+                assertEquals(visibleText(opening), visibleText(ready))
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun `client language fallback is used by both opening and ready dialogs`() {
+        val player = TestPlayer()
+        withMenu { menu, platform, backend ->
+            platform.loadedLanguage = SettingsLanguage(null, Locale.GERMAN)
+            backend.localeFor = { null }
+            menu.openShortcut(player)
+            val opening = platform.openings.takeNext().second
+            val ready = platform.shown.takeNext().second
+            assertEquals("Deine Einstellungen", plain.serialize(opening.title))
+            assertEquals(plain.serialize(opening.title), plain.serialize(ready.title))
+            assertEquals(visibleText(opening), visibleText(ready))
+        }
+    }
+
+    @Test
+    fun `fresh automatic language uses the client instead of an old stored override`() {
+        val player = TestPlayer()
+        withMenu { menu, platform, backend ->
+            platform.loadedLanguage = SettingsLanguage("de", Locale.GERMAN, Locale.ENGLISH)
+            backend.localeFor = { null }
+            menu.openShortcut(player)
+            assertEquals(
+                "Deine Einstellungen",
+                plain.serialize(platform.openings.takeNext().second.title),
+            )
+            val ready = platform.shown.takeNext().second
+            assertEquals("Your settings", plain.serialize(ready.title))
+            assertTrue("Client default" in visibleText(ready))
+        }
+    }
+
+    @Test
+    fun `known language opening has identical visible elements to the ready General view`() {
+        for (text in texts.values) {
+            for (language in SettingsMenu.LANGUAGES.indices) {
+                val opening = SettingsMenu.openingLayout(SettingsMenu.Tab.GENERAL, text, language)
+                val ready =
+                    SettingsMenu.layout(SettingsMenu.State(language, null, true, true), text)
+                assertEquals(ready.elements.filterNot { it is Element.Hit }, opening.elements)
+                ClientSim.assertWellFormed(opening)
+                ClientSim.assertNoCoveredText(opening)
+            }
+        }
+    }
+
+    @Test
+    fun `opening navigation labels have the same appearance as ready navigation`() {
+        for (text in texts.values) {
+            val opening = SettingsMenu.openingLayout(SettingsMenu.Tab.GENERAL, text)
+            val ready = SettingsMenu.layout(SettingsMenu.State(0, null, true, true), text)
+            for (tab in SettingsMenu.Tab.entries) {
+                val caption = text(tab.label)
+                val first =
+                    opening.elements.filterIsInstance<Element.Label>().first { it.text == caption }
+                val loaded =
+                    ready.elements.filterIsInstance<Element.Label>().first { it.text == caption }
+                assertEquals(loaded.color, first.color, caption)
+            }
+        }
+    }
+
+    @Test
     fun `loading layout is localized bounded and has no enabled navigation or saved values`() {
         for ((language, text) in texts) {
             for (tab in SettingsMenu.Tab.entries) {
@@ -723,6 +813,9 @@ class SettingsMenuTest {
         }
     }
 
+    private fun visibleText(dialog: SettingsDialog): String =
+        plain.serialize(dialog.body).filterNot { it.code in 0xE000..0xF8FF }
+
     private fun voiceClick(dialog: SettingsDialog, title: String): Key =
         (voiceRow(dialog, title).clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
 
@@ -760,6 +853,9 @@ class SettingsMenuTest {
 
     private class TestPlatform : SettingsPlatform<TestPlayer> {
         val shown = LinkedBlockingQueue<Pair<TestPlayer, SettingsDialog>>()
+        var loadedLanguage: SettingsLanguage? = null
+
+        override fun language(player: TestPlayer) = loadedLanguage
 
         override fun id(player: TestPlayer) = player.id
 
@@ -816,7 +912,7 @@ class SettingsMenuTest {
         private val executor = Executors.newCachedThreadPool()
         @Volatile var beforeResponse: (String) -> Unit = {}
         @Volatile var beforeLocaleResponse: (UUID) -> Unit = {}
-        @Volatile var localeFor: (UUID) -> String = { "en" }
+        @Volatile var localeFor: (UUID) -> String? = { "en" }
         @Volatile var localeStatus = 200
         @Volatile var allowVoiceWrite: (UUID, VoicePreferences) -> Boolean = { _, _ -> true }
         val voices = ConcurrentHashMap<UUID, VoicePreferences>()
