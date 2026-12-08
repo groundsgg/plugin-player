@@ -487,8 +487,10 @@ class SettingsMenu<P : Audience>(
         read.openingShown = true
         session.state = null
         tokens.forget(session.tokenOwner)
-        val text = textFor(messages, messages.localeOf(session.player))
-        platform.showOpening(session.player, dialog(openingLayout(read.tab, text), { it }, text))
+        val language = platform.language(session.player)
+        val text = textFor(messages, language?.effective ?: messages.localeOf(session.player))
+        val canvas = openingLayout(read.tab, text, language?.let { languageIndex(it.stored) })
+        platform.showOpening(session.player, dialog(canvas, { it }, text))
     }
 
     private fun show(session: Session<P>, state: State) {
@@ -497,6 +499,7 @@ class SettingsMenu<P : Audience>(
             textFor(
                 messages,
                 LANGUAGES[state.language.value].code?.let(Locale::forLanguageTag)
+                    ?: platform.language(player)?.client
                     ?: messages.localeOf(player),
             )
         platform.show(
@@ -626,7 +629,7 @@ class SettingsMenu<P : Audience>(
             nav(c, state.tab, text)
             section(c, text(state.tab.label), 9)
             when (state.tab) {
-                Tab.GENERAL -> general(c, state, text)
+                Tab.GENERAL -> general(c, state.language.value, text)
                 Tab.REGION -> RegionTab.draw(c, X, state.region.value, state.live, text)
                 Tab.SOCIAL -> social(c, state, text)
                 Tab.CHAT -> {
@@ -731,11 +734,26 @@ class SettingsMenu<P : Audience>(
                 art(MenuArt.contentRight, CX + MenuArt.REGION_W / 2, 0)
             }
 
-        internal fun openingLayout(tab: Tab, text: (SettingsMessage) -> String): BodyCanvas =
+        internal fun openingLayout(
+            tab: Tab,
+            text: (SettingsMessage) -> String,
+            language: Int? = null,
+        ): BodyCanvas =
             frame().apply {
                 nav(this, tab, text, enabled = false)
                 section(this, text(tab.label), 9)
-                label(text(SettingsMessage.SETTINGS_LOADING), X + 6, ROW_Y + 5, NamedTextColor.GRAY)
+                if (tab == Tab.GENERAL && language != null) {
+                    general(this, language, text)
+                    // The value is confirmed; actions wait for the full, fresh snapshot.
+                    elements.removeAll { it is Element.Hit }
+                } else {
+                    label(
+                        text(SettingsMessage.SETTINGS_LOADING),
+                        X + 6,
+                        ROW_Y + 5,
+                        NamedTextColor.GRAY,
+                    )
+                }
             }
 
         private fun nav(
@@ -753,8 +771,7 @@ class SettingsMenu<P : Audience>(
                     label,
                     NAV_X + (MenuArt.NAV_BUTTON_W - MenuFonts.textWidth(label)) / 2 + 1,
                     y + 5,
-                    if (selected) DARK
-                    else if (enabled) NamedTextColor.WHITE else NamedTextColor.GRAY,
+                    if (selected) DARK else NamedTextColor.WHITE,
                     shadow = !selected,
                 )
                 if (enabled)
@@ -769,13 +786,13 @@ class SettingsMenu<P : Audience>(
             }
         }
 
-        private fun general(c: BodyCanvas, state: State, text: (SettingsMessage) -> String) {
+        private fun general(c: BodyCanvas, language: Int, text: (SettingsMessage) -> String) {
             choiceRow(
                 c,
                 y = ROW_Y,
                 title = text(SettingsMessage.SETTINGS_LANGUAGE),
                 value =
-                    LANGUAGES[state.language.value].let {
+                    LANGUAGES[language].let {
                         if (it.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
                         else it.name
                     },

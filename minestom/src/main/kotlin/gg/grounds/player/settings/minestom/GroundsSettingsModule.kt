@@ -7,6 +7,7 @@ import gg.grounds.player.settings.PlayerPreferenceController
 import gg.grounds.player.settings.PlayerSettingsClient
 import gg.grounds.player.settings.SettingsDialog
 import gg.grounds.player.settings.SettingsHooks
+import gg.grounds.player.settings.SettingsLanguage
 import gg.grounds.player.settings.SettingsMenu
 import gg.grounds.player.settings.SettingsPlatform
 import gg.grounds.player.settings.VoiceSettings
@@ -14,6 +15,7 @@ import gg.grounds.player.settings.sidebar.SidebarPreferenceController
 import gg.grounds.runtime.GroundsModule
 import gg.grounds.runtime.GroundsServerContext
 import gg.grounds.runtime.ServerType
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -97,7 +99,7 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
                 read = client::locale,
                 dispatch = { player, task -> MinestomSettings.dispatch(player, task::run) },
                 apply = { player, tag ->
-                    SidebarLocale.set(player, tag)
+                    MinestomSettings.languageLoaded(player, tag)
                     try {
                         hooks()?.languageSaved(player.uuid, tag)
                     } catch (failure: Exception) {
@@ -267,6 +269,29 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
 }
 
 internal object MinestomSettings : SettingsPlatform<Player> {
+    private val LANGUAGE = Tag.Transient<SettingsLanguage>("grounds:settings-loaded-language")
+
+    internal fun languageLoaded(player: Player, stored: String?) {
+        SidebarLocale.set(player, stored)
+        player.setTag(
+            LANGUAGE,
+            SettingsLanguage(
+                stored,
+                SidebarLocale.localeOf(player),
+                player.locale ?: Locale.ENGLISH,
+            ),
+        )
+    }
+
+    override fun language(player: Player): SettingsLanguage? =
+        player.getTag(LANGUAGE)?.let {
+            SettingsLanguage(
+                it.stored,
+                SidebarLocale.localeOf(player),
+                player.locale ?: Locale.ENGLISH,
+            )
+        }
+
     private val SHORTCUT_PENDING = Tag.Boolean("grounds:settings-shortcut-pending")
     private val SHORTCUT_CANCELLED = Tag.Boolean("grounds:settings-shortcut-cancelled")
     private val OPENING_DIALOG_ACTIVE = Tag.Boolean("grounds:settings-opening-dialog-active")
@@ -333,6 +358,7 @@ internal object MinestomSettings : SettingsPlatform<Player> {
     internal fun forgetShortcut(player: Player) {
         clearShortcut(player)
         player.removeTag(OUTSTANDING_PROBES)
+        player.removeTag(LANGUAGE)
     }
 
     override fun id(player: Player): UUID = player.uuid
