@@ -40,7 +40,9 @@ internal object SettingsLayout {
                 }
             } ?: 2
         val height = maxOf(BASE_CARD_HEIGHT, 9 + lines * MenuFonts.LINE_HEIGHT)
-        return MenuMetrics(WorldMap.WIDTH, roundToGrid(height), CARD_GAP, CONTENT_TOP, CANVAS_WIDTH)
+        // Long-copy cards use two safe text rows per opaque 27px background band.
+        val sharedHeight = if (height > 45) ((lines + 1) / 2) * 27 else roundToGrid(height)
+        return MenuMetrics(WorldMap.WIDTH, sharedHeight, CARD_GAP, CONTENT_TOP, CANVAS_WIDTH)
     }
 
     fun cardBounds(index: Int, metrics: MenuMetrics): UiRect {

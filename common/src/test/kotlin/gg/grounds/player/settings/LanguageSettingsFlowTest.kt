@@ -76,8 +76,8 @@ class LanguageSettingsFlowTest {
         val popup = platform.dialog()
         val choice =
             nodes(popup.body).first {
-                (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == "Deutsch" &&
-                    it.clickEvent() != null
+                (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
+                    "Deutsch\n/lang de" && it.clickEvent() != null
             }
         return (choice.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
     }
@@ -106,15 +106,15 @@ class LanguageSettingsFlowTest {
                         .map(plain::serialize)
                         .toSet()
                 assertTrue(
-                    "English" in options &&
-                        "Deutsch" in options &&
-                        "français" in options &&
-                        "español" in options
+                    "English\n/lang en" in options &&
+                        "Deutsch\n/lang de" in options &&
+                        "français\n/lang fr" in options &&
+                        "español\n/lang es" in options
                 )
                 val english =
                     nodes(popup.body).first {
                         (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
-                            "English" && it.clickEvent() != null
+                            "English\n/lang en" && it.clickEvent() != null
                     }
                 menu.onClick(
                     player,
@@ -227,7 +227,7 @@ class LanguageSettingsFlowTest {
     }
 
     @Test
-    fun `failed language write never announces a preference and restores the menu`() {
+    fun `failed language response stays unconfirmed without announcing a preference`() {
         Backend().use { backend ->
             backend.fail = true
             val platform = Platform()
@@ -237,7 +237,7 @@ class LanguageSettingsFlowTest {
                 menu.onClick(player, languageClick(menu, player, platform))
                 platform.dialog() // The accepted click first shows its optimistic language.
                 assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
-                assertTrue(plain.serialize(platform.dialog().body).contains("English"))
+                assertTrue(plain.serialize(platform.dialog().body).contains("Wert prüfen"))
                 assertEquals("en", backend.language)
                 assertTrue(platform.languages.isEmpty())
                 assertTrue(platform.refreshes.isEmpty())

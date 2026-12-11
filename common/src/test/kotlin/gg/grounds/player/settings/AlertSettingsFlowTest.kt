@@ -67,7 +67,10 @@ class AlertSettingsFlowTest {
         val node =
             nodes(dialog.body).first {
                 val hover = it.hoverEvent()?.value() as? Component
-                hover != null && plain.serialize(hover).startsWith(hint) && it.clickEvent() != null
+                hover != null &&
+                    plain.serialize(hover).startsWith(hint) &&
+                    plain.serialize(hover).contains("click to") &&
+                    it.clickEvent() != null
             }
         return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
     }
@@ -161,6 +164,7 @@ class AlertSettingsFlowTest {
                         "Stored OFF must toggle ON",
                     )
                     assertTrue(platform.refreshes.isEmpty())
+                    platform.dialog() // Positive confirmation refresh, before reopening.
                     menu.forget(player)
                     menu.open(
                         player,
@@ -179,7 +183,7 @@ class AlertSettingsFlowTest {
     }
 
     @Test
-    fun `failed save rolls back and never announces a setting change`() {
+    fun `failed response keeps attempted value unconfirmed and never announces a setting change`() {
         for (setting in listOf("friend-alerts", "party-invites", "match-sounds")) Backend(setting)
             .use { backend ->
                 backend.fail = true
@@ -195,14 +199,14 @@ class AlertSettingsFlowTest {
                     platform.dialog()
                     assertEquals(true, backend.writes.poll(5, TimeUnit.SECONDS))
                     assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
-                    val restored = platform.dialog()
+                    val unconfirmed = platform.dialog()
                     assertTrue(platform.refreshes.isEmpty())
                     backend.fail = false
-                    menu.onClick(player, alertClick(restored, setting))
+                    menu.onClick(player, alertClick(unconfirmed, setting))
                     assertEquals(
-                        true,
+                        false,
                         backend.writes.poll(5, TimeUnit.SECONDS),
-                        "Failed ON must have rolled back to OFF",
+                        "Unconfirmed attempted ON must toggle OFF",
                     )
                     assertTrue(platform.refreshes.isEmpty())
                 }

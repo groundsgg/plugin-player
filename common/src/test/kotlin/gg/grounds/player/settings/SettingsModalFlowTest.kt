@@ -138,6 +138,8 @@ class SettingsModalFlowTest {
                 assertEquals("de", f.language, "Second write is still blocked")
                 assertTrue(plain.serialize(olderCompletion.body).contains("français"))
                 assertFalse(plain.serialize(olderCompletion.body).contains("Deutsch"))
+                assertTrue(plain.serialize(olderCompletion.body).contains("Enregistrement"))
+                assertFalse(plain.serialize(olderCompletion.body).contains("Enregistré"))
                 secondRelease.complete(Unit)
                 val final = f.dialog()
                 assertTrue(plain.serialize(final.body).contains("français"))

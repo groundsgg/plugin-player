@@ -22,13 +22,13 @@ import org.slf4j.LoggerFactory
  * `/settings`: the player's network settings, drawn inside a vanilla dialog body with the
  * grounds-global PackSet's menu fonts.
  *
- * Only settings the network actually stores are offered: the language and the default region
- * (service-player), and whether friend requests and private messages are accepted (service-social).
- * All are read when the menu opens and written on every click. The click updates the menu straight
- * away and the write follows off the tick thread; a failed write puts the old value back and says
- * so.
+ * Stored settings are loaded when the menu opens and written on each accepted change. Preview cards
+ * have no mutation action. The click updates the menu straight away and the write follows off the
+ * tick thread. A failed response leaves the change unconfirmed until the player explicitly checks
+ * the stored value.
  *
- * Language changes update presentation after storage commits; region applies on next login.
+ * Language changes notify the local server and proxy after storage commits; region applies on next
+ * login.
  *
  * The same menu on every server: it builds text and a [SettingsDialog], and [platform] shows it
  * with the engine's own dialog API (Minestom or Paper).
@@ -57,16 +57,35 @@ class SettingsMenu<P : Audience>(
         @Volatile var read: Read? = null
         var state: State? = null
         var uiState = SettingsUiState(Tab.GENERAL)
+        var knownLanguage: SettingsLanguage? = null
+        var languageSource: SettingsLanguage? = null
     }
 
     private class Read(var tab: Tab, var openingShown: Boolean = false)
 
     internal class Change<T>(val value: T)
 
+    internal enum class SaveStatus {
+        IDLE,
+        SAVING,
+        SAVED,
+        UNCONFIRMED,
+        CHECKING,
+    }
+
     internal class Setting<T>(var confirmed: T) {
+        var revision = 0L
+        var latest: Change<T>? = null
+        var status = SaveStatus.IDLE
         val pending = ArrayDeque<Change<T>>()
         val value: T
-            get() = pending.lastOrNull().let { if (it == null) confirmed else it.value }
+            get() =
+                pending.lastOrNull().let { pending ->
+                    if (pending != null) pending.value
+                    else if (status == SaveStatus.UNCONFIRMED || status == SaveStatus.CHECKING)
+                        requireNotNull(latest).value
+                    else confirmed
+                }
     }
 
     internal class State(
@@ -194,6 +213,7 @@ class SettingsMenu<P : Audience>(
                 return@onOwner
             }
             val read = Read(tab)
+            val languageSource = platform.language(player)
             session.read = read
             if (showOpening) showOpening(session, read)
             // Showing the dialog may synchronously close it or replace this connection.
@@ -221,6 +241,7 @@ class SettingsMenu<P : Audience>(
                         state.tab = read.tab
                         session.uiState = SettingsUiState(read.tab)
                         session.state = state
+                        rememberLanguage(session, state.language.confirmed, languageSource)
                         show(session, state)
                     }
                 }
@@ -292,6 +313,62 @@ class SettingsMenu<P : Audience>(
         val player = session.player
         val id = session.id
         when (action) {
+            in CHECK_ACTIONS -> {
+                when (val original = CHECK_ACTIONS.getValue(action)) {
+                    SettingsRenderer.OPEN_LANGUAGE -> {
+                        val source = platform.language(player)
+                        check(
+                            session,
+                            state,
+                            state.language,
+                            { stored -> rememberLanguage(session, stored, source) },
+                        ) { worker ->
+                            client.sendAsync(client.readPlayerSnapshot(id), worker).thenApply {
+                                languageIndex(it.locale)
+                            }
+                        }
+                    }
+                    RegionTab.AUTOMATIC ->
+                        check(session, state, state.region) { worker ->
+                            client.sendAsync(client.readPlayerSnapshot(id), worker).thenApply {
+                                it.region
+                            }
+                        }
+                    PARTY_VOICE,
+                    VOICE_HINTS -> {
+                        val party = original == PARTY_VOICE
+                        check(session, state, if (party) state.partyVoice else state.voiceHints) {
+                            worker ->
+                            client.sendAsync(client.readSocialSnapshot(id), worker).thenApply {
+                                if (party) it.voice.partyVoice else it.voice.hints
+                            }
+                        }
+                    }
+                    else -> {
+                        val flag = FLAG_ACTIONS.getValue(original)
+                        check(session, state, state.flags.getValue(flag)) { worker ->
+                            if (flag == Flag.SIDEBAR)
+                                client.sendAsync(client.readPlayerSnapshot(id), worker).thenApply {
+                                    it.sidebar
+                                }
+                            else
+                                client.sendAsync(client.readSocialSnapshot(id), worker).thenApply {
+                                    snapshot ->
+                                    when (flag) {
+                                        Flag.FRIEND_REQUESTS -> snapshot.friendRequests
+                                        Flag.PRIVATE_MESSAGES -> snapshot.privateMessages
+                                        Flag.GLOBAL_CHAT -> snapshot.globalChat
+                                        Flag.MENTION_SOUNDS -> snapshot.mentionSounds
+                                        Flag.FRIEND_ALERTS -> snapshot.friendAlerts
+                                        Flag.PARTY_INVITES -> snapshot.partyInvites
+                                        Flag.MATCH_SOUND -> snapshot.matchSounds
+                                        Flag.SIDEBAR -> error("Sidebar belongs to player snapshot")
+                                    }
+                                }
+                        }
+                    }
+                }
+            }
             SettingsRenderer.OPEN_LANGUAGE -> {
                 session.uiState = session.uiState.copy(modal = SettingsModal.Language)
                 show(session, state)
@@ -316,13 +393,11 @@ class SettingsMenu<P : Audience>(
                     language,
                     { client.sendAsync(client.writeLocale(id, code), it) },
                 ) {
+                    rememberLanguage(session, language, platform.language(player))
                     notifySaved(session, "local language") { onLanguageSaved(player, code) }
                     notifySaved(session, "proxy language") {
                         platform.sendPluginMessage(player, LOCALE_CHANNEL, ByteArray(0))
                     }
-                    // The player's effective locale may have changed, even when they followed the
-                    // client.
-                    if (session.state === state) show(session, state)
                 }
             }
             SettingsRenderer.MANUAL_REGION -> {
@@ -408,10 +483,8 @@ class SettingsMenu<P : Audience>(
                         }
                     },
                 ) { committed ->
-                    val previous = state.voice
                     state.partyVoice.confirmed = committed.partyVoice
                     state.voiceHints.confirmed = committed.hints
-                    if (session.state === state && state.voice != previous) show(session, state)
                 }
             }
             else -> {
@@ -421,9 +494,6 @@ class SettingsMenu<P : Audience>(
                         state.tab = it
                         session.uiState = SettingsUiState(it)
                     }
-                state.tab.previews
-                    .firstOrNull { it.key == action }
-                    ?.let { state.previews[it] = !(state.previews[it] ?: true) }
                 show(session, state)
             }
         }
@@ -489,20 +559,74 @@ class SettingsMenu<P : Audience>(
         }
         val change = Change(value)
         setting.pending.addLast(change)
+        setting.latest = change
+        setting.revision++
+        setting.status = SaveStatus.SAVING
         show(session, state)
         result.whenComplete { committed, failure ->
             onSession(session) {
                 setting.pending.remove(change)
                 if (failure == null) {
                     setting.confirmed = value
+                    if (setting.latest === change) setting.status = SaveStatus.SAVED
                     afterCommit(committed)
                 } else {
-                    logger.warn("Failed to save setting (playerId={})", session.id, failure)
+                    if (setting.latest === change) setting.status = SaveStatus.UNCONFIRMED
+                    logger.warn("Setting save unconfirmed (playerId={})", session.id, failure)
                     messages.send(session.player, SettingsMessage.SETTINGS_SAVE_FAILED)
-                    if (session.state === state) show(session, state)
                 }
+                if (session.state === state) show(session, state)
             }
         }
+    }
+
+    /** An explicit check shares the player's FIFO lane but never submits a write. */
+    private fun <T> check(
+        session: Session<P>,
+        state: State,
+        setting: Setting<T>,
+        afterRead: (T) -> Unit = {},
+        read: (Executor) -> CompletableFuture<T>,
+    ) {
+        if (setting.status != SaveStatus.UNCONFIRMED || setting.pending.isNotEmpty()) return
+        val revision = setting.revision
+        val result =
+            requests.submit(session.id) { worker ->
+                if (registered(session) && session.state === state) read(worker)
+                else CompletableFuture.failedFuture(CancellationException())
+            }
+        if (result == null) {
+            messages.send(session.player, SettingsMessage.SETTINGS_SAVE_BUSY)
+            show(session, state)
+            return
+        }
+        setting.status = SaveStatus.CHECKING
+        show(session, state)
+        result.whenComplete { stored, failure ->
+            onSession(session) {
+                if (session.state !== state || session.read != null || setting.revision != revision)
+                    return@onSession
+                if (failure == null) {
+                    setting.confirmed = stored
+                    setting.latest = null
+                    setting.status = SaveStatus.IDLE
+                    afterRead(stored)
+                } else {
+                    setting.status = SaveStatus.UNCONFIRMED
+                    logger.warn("Setting check failed (playerId={})", session.id, failure)
+                }
+                show(session, state)
+            }
+        }
+    }
+
+    /** Local opening presentation only; a changed platform snapshot takes precedence. */
+    private fun rememberLanguage(session: Session<P>, index: Int, source: SettingsLanguage?) {
+        val stored = LANGUAGES[index].code
+        val client = source?.client ?: messages.localeOf(session.player)
+        session.languageSource = source
+        session.knownLanguage =
+            SettingsLanguage(stored, stored?.let(Locale::forLanguageTag) ?: client, client)
     }
 
     private fun showOpening(session: Session<P>, read: Read) {
@@ -510,7 +634,9 @@ class SettingsMenu<P : Audience>(
         read.openingShown = true
         session.state = null
         tokens.forget(session.tokenOwner)
-        val language = platform.language(session.player)
+        val current = platform.language(session.player)
+        val language =
+            if (current == session.languageSource) session.knownLanguage ?: current else current
         val text = textFor(messages, language?.effective ?: messages.localeOf(session.player))
         val canvas = openingLayout(read.tab, text, language?.let { languageIndex(it.stored) })
         platform.showOpening(session.player, dialog(canvas, { it }, text))
@@ -605,6 +731,16 @@ class SettingsMenu<P : Audience>(
                 MENTION_SOUNDS to Flag.MENTION_SOUNDS,
                 SIDEBAR to Flag.SIDEBAR,
             ) + Alert.entries.associate { it.key to it.flag }
+
+        private val CHECK_ACTIONS =
+            (FLAG_ACTIONS.keys +
+                    listOf(
+                        SettingsRenderer.OPEN_LANGUAGE,
+                        RegionTab.AUTOMATIC,
+                        PARTY_VOICE,
+                        VOICE_HINTS,
+                    ))
+                .associateBy(SettingsRenderer::checkAction)
 
         /**
          * Extra body width beyond the canvas. The client wraps body text at less than the declared

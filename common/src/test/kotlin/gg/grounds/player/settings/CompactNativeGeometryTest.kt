@@ -203,6 +203,76 @@ class CompactNativeGeometryTest {
         }
     }
 
+    @Test
+    fun `synthetic long copy paints native text and tall foreground without later background erasure`() {
+        val base = texts.getValue("de")
+        val text: (SettingsMessage) -> String = { key ->
+            if (
+                key == SettingsMessage.SETTINGS_FRIEND_REQUESTS ||
+                    key == SettingsMessage.SETTINGS_FRIEND_REQUESTS_HINT
+            )
+                "Éléphant über groß français español language detail repeated repeated repeated repeated repeated repeated"
+            else base(key)
+        }
+        val metrics = SettingsLayout.measure(mapOf("long" to text))
+        assertTrue(metrics.cardHeight > 45)
+        for (tab in SettingsMenu.Tab.entries) {
+            val canvas =
+                SettingsRenderer.render(
+                    SettingsMenu.State(
+                        2,
+                        "eu",
+                        true,
+                        true,
+                        voiceStatus = VoiceStatus(true, "Équipe"),
+                    ),
+                    SettingsUiState(tab),
+                    metrics,
+                    text,
+                )
+            ClientSim.assertWellFormed(canvas)
+            ClientSim.assertNoCoveredText(canvas)
+            ClientSim.assertHitsExact(canvas)
+            for (switch in
+                canvas.elements.filterIsInstance<Element.Art>().filter {
+                    it.sprite in listOf(MenuArt.toggleOn, MenuArt.toggleOff)
+                }) {
+                assertTrue(
+                    canvas.elements.filterIsInstance<Element.Hit>().any { hit ->
+                        hit.action != null &&
+                            switch.x >= hit.x &&
+                            switch.x + switch.sprite.width <= hit.x + hit.w &&
+                            switch.y >= hit.y &&
+                            switch.y + switch.sprite.height <= hit.y + hit.h
+                    },
+                    "Long-copy switch must remain inside its emitted hit area",
+                )
+            }
+            val rendered = nativePreview(canvas)
+            val foreground = BodyCanvas(canvas.width, canvas.lineCount * 9)
+            foreground.elements +=
+                canvas.elements.filter {
+                    it is Element.Label ||
+                        it is Element.Art &&
+                            (it.sprite in MenuArt.v4Icons.values ||
+                                it.sprite in listOf(MenuArt.toggleOn, MenuArt.toggleOff))
+                }
+            val expected = nativePreview(foreground)
+            var pixels = 0
+            for (y in SettingsRenderer.metrics.contentTop until rendered.height) for (x in
+                0 until rendered.width) {
+                val pixel = expected.getRGB(x, y)
+                if (pixel ushr 24 == 255) {
+                    assertEquals(pixel, rendered.getRGB(x, y), "Foreground erased at $x,$y")
+                    pixels++
+                }
+            }
+            assertTrue(pixels > 100, "Must compare real glyph and art pixels on $tab")
+            val out = Path.of("build/task6-long-copy-${tab.name.lowercase()}.png")
+            ImageIO.write(rendered, "png", out.toFile())
+        }
+    }
+
     /** Pinned Minecraft bitmap textures and provider ascent, with client-style bold overprint. */
     private fun nativePreview(canvas: BodyCanvas): BufferedImage {
         val result = BufferedImage(canvas.width, canvas.lineCount * 9, BufferedImage.TYPE_INT_ARGB)

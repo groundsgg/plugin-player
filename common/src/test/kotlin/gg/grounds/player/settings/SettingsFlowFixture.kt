@@ -18,6 +18,7 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
     class Player(val id: UUID = UUID.randomUUID()) : Audience
 
     var current = Player()
+    var platformLanguage: SettingsLanguage? = null
     val shown = LinkedBlockingQueue<SettingsDialog>()
     val closed = LinkedBlockingQueue<Player>()
     val requests = LinkedBlockingQueue<String>()
@@ -25,8 +26,10 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
     val notifications = LinkedBlockingQueue<Player>()
     val entered = CompletableFuture<Unit>()
     val release = CompletableFuture<Unit>()
-    var beforeWrite: (String, String) -> Unit = { _, _ -> }
+    @Volatile var beforeWrite: (String, String) -> Unit = { _, _ -> }
     @Volatile var hold = false
+    @Volatile var loseResponse = false
+    @Volatile var beforeRead: (String) -> Unit = {}
     @Volatile var region: String? = null
     @Volatile var language = "en"
     private val executor = Executors.newCachedThreadPool()
@@ -50,8 +53,17 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
                             region = json["region"].takeUnless { it.isJsonNull }?.asString
                         if (path.endsWith("/locale")) language = json["locale"].asString
                         raw
-                    } else if (path.startsWith("/v1/social/")) SettingsSnapshotFixtures.social()
-                    else SettingsSnapshotFixtures.player(locale = language, region = region)
+                    } else {
+                        val snapshot =
+                            if (path.startsWith("/v1/social/")) SettingsSnapshotFixtures.social()
+                            else SettingsSnapshotFixtures.player(locale = language, region = region)
+                        beforeRead(path)
+                        snapshot
+                    }
+                if (exchange.requestMethod == "PUT" && loseResponse) {
+                    exchange.close()
+                    return@createContext
+                }
                 val bytes = body.toByteArray()
                 exchange.sendResponseHeaders(200, bytes.size.toLong())
                 exchange.responseBody.use { it.write(bytes) }
@@ -63,6 +75,8 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
         SettingsMenu(
             object : SettingsPlatform<Player> {
                 override fun id(player: Player) = player.id
+
+                override fun language(player: Player) = platformLanguage
 
                 override fun isCurrent(player: Player) = player === current
 

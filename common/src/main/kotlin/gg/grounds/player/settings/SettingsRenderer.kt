@@ -18,6 +18,12 @@ internal object SettingsRenderer {
             "menu/settings/language/${SettingsMenu.LANGUAGES[index].code ?: "client"}",
         )
 
+    fun checkAction(action: Key): Key =
+        Key.key(
+            ClickTokens.NAMESPACE,
+            "menu/settings/check/" + action.value().substringAfter("menu/"),
+        )
+
     val LANGUAGE_POPUP = UiRect(88, 108, 180, 153)
     val MANUAL_REGION: Key = Key.key(ClickTokens.NAMESPACE, "menu/region/manual")
     const val MAP_TOP = 108
@@ -116,7 +122,14 @@ internal object SettingsRenderer {
         val title = text(SettingsMessage.SETTINGS_TITLE)
         c.centeredLabel(title, UiRect(3, 9, c.width - 7, 27), NamedTextColor.WHITE, bold = true)
         c.art(MenuArt.v4Close, c.width - 31, 9)
-        c.hit(c.width - 31, 9, 18, 18, Key.key(ClickTokens.NAMESPACE, "menu/close"))
+        c.hit(
+            c.width - 31,
+            9,
+            18,
+            18,
+            Key.key(ClickTokens.NAMESPACE, "menu/close"),
+            Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
+        )
         tabs(c, ui.tab, text)
         c.label(
             text(
@@ -160,7 +173,12 @@ internal object SettingsRenderer {
             val bounds = SettingsLayout.cardBounds(index, pageMetrics)
             val columns = SettingsLayout.columns(index, pageMetrics)
             cardBackground(c, bounds, popup)
-            c.art(MenuArt.v4Icons.getValue(icon(card.title)), columns.icon.x, columns.icon.y)
+            val safeBand = bounds.y + ((bounds.height / 27 - 1) / 2).coerceAtLeast(0) * 27
+            c.art(
+                MenuArt.v4Icons.getValue(icon(card.title)),
+                columns.icon.x,
+                if (bounds.height > 45) safeBand + 3 else columns.icon.y,
+            )
             val regionValue =
                 if (ui.tab == SettingsMenu.Tab.REGION)
                     SettingsPresentation.displayValue(
@@ -171,7 +189,65 @@ internal object SettingsRenderer {
             val title = text(card.title) + (regionValue?.let { ": $it" } ?: "")
             val textWidth = SettingsLayout.textWidth(card)
             val titleLines = wrap(title, textWidth, bold = true)
-            val hintLines = wrap(text(SettingsPresentation.compactHint(card)), textWidth)
+            val setting =
+                when {
+                    card is SettingsCard.LanguageChoice -> state.language
+                    card.title == SettingsMessage.SETTINGS_REGION -> state.region
+                    card.title == SettingsMessage.SETTINGS_PARTY_VOICE -> state.partyVoice
+                    card.title == SettingsMessage.SETTINGS_VOICE_HINTS -> state.voiceHints
+                    card is SettingsCard.Toggle -> state.flags.getValue(requireNotNull(card.flag))
+                    else -> null
+                }
+            val status =
+                setting?.let {
+                    if (it.pending.isNotEmpty()) SettingsMenu.SaveStatus.SAVING else it.status
+                }
+            val statusKey =
+                when (status) {
+                    SettingsMenu.SaveStatus.SAVING -> SettingsMessage.SETTINGS_SAVING
+                    SettingsMenu.SaveStatus.SAVED -> SettingsMessage.SETTINGS_SAVED
+                    SettingsMenu.SaveStatus.UNCONFIRMED -> SettingsMessage.SETTINGS_CHECK_VALUE
+                    SettingsMenu.SaveStatus.CHECKING -> SettingsMessage.SETTINGS_CHECKING
+                    else -> null
+                }
+            // The pinned Latin bitmap font has periods but no U+2026; plain hovers keep it.
+            val hintLines =
+                wrap(
+                    text(statusKey ?: SettingsPresentation.compactHint(card)).replace("…", "..."),
+                    textWidth,
+                )
+            if (statusKey != null) {
+                val action =
+                    when {
+                        card is SettingsCard.LanguageChoice -> OPEN_LANGUAGE
+                        card.title == SettingsMessage.SETTINGS_REGION -> RegionTab.AUTOMATIC
+                        card is SettingsCard.Toggle ->
+                            card.action
+                                ?: Key.key(
+                                    ClickTokens.NAMESPACE,
+                                    "menu/settings/${requireNotNull(card.flag).path}",
+                                )
+                        else -> error("Read-only cards have no save state")
+                    }
+                val hint = buildString {
+                    append(text(card.hint))
+                    if (card.title == SettingsMessage.SETTINGS_REGION)
+                        append("\n")
+                            .append(state.region.value ?: text(SettingsMessage.SETTINGS_NEAREST))
+                    if (status == SettingsMenu.SaveStatus.UNCONFIRMED)
+                        append("\n").append(text(SettingsMessage.SETTINGS_UNCONFIRMED))
+                    append("\n").append(text(statusKey))
+                }
+                c.hit(
+                    columns.text.x,
+                    bounds.y,
+                    textWidth,
+                    bounds.height,
+                    if (status == SettingsMenu.SaveStatus.UNCONFIRMED) checkAction(action)
+                    else null,
+                    Component.text(hint),
+                )
+            }
             if (card is SettingsCard.VoiceStatus || card is SettingsCard.Preview)
                 c.hit(
                     columns.text.x,
@@ -186,7 +262,8 @@ internal object SettingsRenderer {
                 c.label(
                     value,
                     columns.text.x,
-                    first + line * 9,
+                    if (bounds.height > 45) bounds.y + 3 + (line / 2) * 27 + (line % 2) * 9
+                    else first + line * 9,
                     if (line < titleLines.size) ink else muted,
                     shadow = false,
                     bold = line < titleLines.size,
@@ -231,12 +308,14 @@ internal object SettingsRenderer {
                             )
                         val control =
                             columns.control.copy(
-                                x = bounds.x + bounds.width - 9 - labelWidth - 6 - 28
+                                x = bounds.x + bounds.width - 9 - labelWidth - 6 - 28,
+                                y = if (bounds.height > 45) safeBand else columns.control.y,
                             )
                         c.art(
                             if (on) MenuArt.toggleOn else MenuArt.toggleOff,
                             control.x,
-                            bounds.y + (bounds.height - 14) / 2,
+                            if (bounds.height > 45) safeBand + 6
+                            else bounds.y + (bounds.height - 14) / 2,
                         )
                         val value =
                             text(
@@ -246,7 +325,8 @@ internal object SettingsRenderer {
                         c.label(
                             value,
                             control.x + 34,
-                            bounds.y + (bounds.height - 8) / 2,
+                            if (bounds.height > 45) safeBand + 9
+                            else bounds.y + (bounds.height - 8) / 2,
                             ink,
                             shadow = false,
                             bold = true,
@@ -337,7 +417,14 @@ internal object SettingsRenderer {
             title = true,
         )
         c.art(MenuArt.v4Close, p.x + p.width - 27, p.y + 9)
-        c.hit(p.x + p.width - 27, p.y + 9, 18, 18, CLOSE_MODAL)
+        c.hit(
+            p.x + p.width - 27,
+            p.y + 9,
+            18,
+            18,
+            CLOSE_MODAL,
+            Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
+        )
         SettingsMenu.LANGUAGES.forEachIndexed { index, language ->
             val x = p.x + 18
             val y = p.y + 36 + index * 18
@@ -353,12 +440,12 @@ internal object SettingsRenderer {
             val hint =
                 if (language.code == null)
                     label + "\n" + text(SettingsMessage.SETTINGS_CLIENT_DEFAULT_HINT)
-                else label
+                else label + "\n/lang " + language.code
             c.hit(x, y, 144, 18, languageChoice(index), Component.text(hint))
         }
     }
 
-    /** A single opaque card anchor leaves all later text and tall artwork unobscured. */
+    /** Compact surfaces and safe long-copy bands leave later text and tall artwork unobscured. */
     private fun cardBackground(c: BodyCanvas, bounds: UiRect, cutout: UiRect?) {
         if (bounds.height in listOf(27, 36, 45)) {
             val (tile, edge) =
@@ -369,10 +456,14 @@ internal object SettingsRenderer {
                 }
             surface(c, bounds, tile, edge, MenuArt.v4Card, MenuArt.v4CardEdge, cutout)
         } else {
-            // Synthetic long-copy fixtures can grow; current four-locale cards need three text
-            // lines.
-            for (y in bounds.y until bounds.y + bounds.height step 9) c.fill(
-                UiRect(bounds.x, y, bounds.width, 9),
+            // Each 27px band holds two text lines and one complete foreground icon/switch.
+            // No later opaque band can paint over the preceding band's glyph overhang.
+            require(bounds.height % 27 == 0)
+            surface(
+                c,
+                bounds,
+                MenuArt.v4CardTall,
+                MenuArt.v4CardTallEdge,
                 MenuArt.v4Card,
                 MenuArt.v4CardEdge,
                 cutout,
@@ -421,9 +512,9 @@ internal object SettingsRenderer {
                 tooltipValue = state.region.value ?: text(SettingsMessage.SETTINGS_NEAREST),
             )
         val x = bounds.x + 204
-        display.tooltip?.let {
-            c.hit(bounds.x + 36, bounds.y, 159, bounds.height, null, Component.text(it))
-        }
+        display.tooltip
+            ?.takeIf { state.region.status == SettingsMenu.SaveStatus.IDLE }
+            ?.let { c.hit(bounds.x + 36, bounds.y, 159, bounds.height, null, Component.text(it)) }
         val y = bounds.y + 9
         c.art(
             if (state.region.value == null) MenuArt.v4ModeAutomatic else MenuArt.v4ModeManual,
