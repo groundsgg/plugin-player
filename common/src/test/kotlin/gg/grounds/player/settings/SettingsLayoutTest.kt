@@ -15,15 +15,38 @@ class SettingsLayoutTest {
             )
             val bounds = (0 until count).map { SettingsLayout.cardBounds(it, metrics) }
             assertTrue(bounds.all { it.y % 9 == 0 && it.height % 9 == 0 })
-            val columns = SettingsLayout.columns(0, metrics)
-            assertTrue(columns.icon.x + columns.icon.width < columns.text.x)
-            assertTrue(columns.text.x + columns.text.width < columns.value.x)
-            assertTrue(columns.value.x + columns.value.width < columns.control.x)
+            val columns = (0 until count).map { SettingsLayout.columns(it, metrics) }
+            assertTrue(columns.all { it.control.y % 9 == 0 && it.control.height % 9 == 0 })
+            assertTrue(columns.all { it.control.height == 27 })
+            val firstColumns = columns.first()
+            assertTrue(firstColumns.icon.x + firstColumns.icon.width < firstColumns.text.x)
+            assertTrue(firstColumns.text.x + firstColumns.text.width < firstColumns.value.x)
+            assertTrue(firstColumns.value.x + firstColumns.value.width < firstColumns.control.x)
             assertEquals(
                 bounds.first().height + (count - 1) * (metrics.cardHeight + metrics.cardGap),
                 bounds.last().y - bounds.first().y + bounds.last().height,
             )
         }
         assertEquals(45, metrics.cardHeight)
+    }
+
+    @Test
+    fun `height includes all wrapped title and hint lines including region`() {
+        val manyLines = List(20) { "xxxxxxxxxxxx" }.joinToString(" ")
+        val metrics =
+            SettingsLayout.measure(
+                mapOf(
+                    "long-card" to
+                        { message ->
+                            when (message) {
+                                SettingsMessage.SETTINGS_REGION -> manyLines
+                                SettingsMessage.SETTINGS_REGION_HINT -> manyLines
+                                else -> ""
+                            }
+                        }
+                )
+            )
+
+        assertTrue(metrics.cardHeight >= 180)
     }
 }

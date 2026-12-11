@@ -139,10 +139,10 @@ internal object SettingsPresentation {
 
     fun regionDisplay(code: String?): DisplayValue {
         val raw = code?.uppercase() ?: return DisplayValue("", null)
-        return safeValue(raw, VALUE_COLUMN_WIDTH)
+        return safeValue(raw, VALUE_COLUMN_WIDTH, code)
     }
 
-    private fun safeValue(raw: String, maxWidth: Int): DisplayValue {
+    private fun safeValue(raw: String, maxWidth: Int, tooltipValue: String = raw): DisplayValue {
         val points = raw.codePoints().filter { it in MenuFonts.LABEL_RANGE }.toArray()
         val filtered = String(points, 0, points.size)
         val result = StringBuilder()
@@ -155,7 +155,7 @@ internal object SettingsPresentation {
             width += advance
         }
         val value = result.toString()
-        return DisplayValue(value, value.takeIf { it != raw })
+        return DisplayValue(value, tooltipValue.takeIf { filtered != raw || value != filtered })
     }
 
     private const val VALUE_COLUMN_WIDTH = 79

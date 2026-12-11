@@ -6,6 +6,7 @@ internal data class SettingsCardColumns(
     val icon: UiRect,
     val text: UiRect,
     val value: UiRect,
+    /** Grid-aligned 28×27 hitbox; center the visible 28×14 switch inside it. */
     val control: UiRect,
 )
 
@@ -30,43 +31,13 @@ internal object SettingsLayout {
      * Computes text wrapping locally from the shipped menu font metrics; the result can be cached.
      */
     fun measure(texts: Map<String, (SettingsMessage) -> String>): MenuMetrics {
-        val keys =
-            listOf(
-                SettingsMessage.SETTINGS_LANGUAGE,
-                SettingsMessage.SETTINGS_LANGUAGE_HINT,
-                SettingsMessage.SETTINGS_FRIEND_REQUESTS,
-                SettingsMessage.SETTINGS_FRIEND_REQUESTS_HINT,
-                SettingsMessage.SETTINGS_PRIVATE_MESSAGES,
-                SettingsMessage.SETTINGS_PRIVATE_MESSAGES_HINT,
-                SettingsMessage.SETTINGS_PARTY_INVITES,
-                SettingsMessage.SETTINGS_PARTY_INVITES_HINT,
-                SettingsMessage.SETTINGS_GLOBAL_CHAT,
-                SettingsMessage.SETTINGS_GLOBAL_CHAT_HINT,
-                SettingsMessage.SETTINGS_PARTY_VOICE,
-                SettingsMessage.SETTINGS_PARTY_VOICE_HINT,
-                SettingsMessage.SETTINGS_VOICE_HINTS,
-                SettingsMessage.SETTINGS_VOICE_HINTS_HINT,
-                SettingsMessage.SETTINGS_VOICE,
-                SettingsMessage.SETTINGS_VOICE_HINT,
-                SettingsMessage.SETTINGS_MENTION_SOUND,
-                SettingsMessage.SETTINGS_MENTION_SOUND_HINT,
-                SettingsMessage.SETTINGS_CHAT_FILTER,
-                SettingsMessage.SETTINGS_CHAT_FILTER_HINT,
-                SettingsMessage.SETTINGS_FRIEND_ALERTS,
-                SettingsMessage.SETTINGS_FRIEND_ALERTS_HINT,
-                SettingsMessage.SETTINGS_MATCH_SOUND,
-                SettingsMessage.SETTINGS_MATCH_SOUND_HINT,
-                SettingsMessage.SETTINGS_SIDEBAR,
-                SettingsMessage.SETTINGS_SIDEBAR_HINT,
-                SettingsMessage.SETTINGS_PARTICLES,
-                SettingsMessage.SETTINGS_PARTICLES_HINT,
-                SettingsMessage.SETTINGS_AUTO_REQUEUE,
-                SettingsMessage.SETTINGS_AUTO_REQUEUE_HINT,
-            )
+        val cards = SettingsMenu.Tab.entries.flatMap(SettingsPresentation::cards)
         val lines =
             texts.values.maxOfOrNull { text ->
-                keys.maxOf { message -> wrappedLines(text(message)) }
-            } ?: 1
+                cards.maxOf { card ->
+                    wrappedLines(text(card.title)) + wrappedLines(text(card.hint))
+                }
+            } ?: 2
         val height =
             maxOf(BASE_CARD_HEIGHT, 27 + (lines - 2).coerceAtLeast(0) * MenuFonts.LINE_HEIGHT)
         return MenuMetrics(WorldMap.WIDTH, roundToGrid(height), CARD_GAP, CONTENT_TOP, CANVAS_WIDTH)
@@ -89,7 +60,12 @@ internal object SettingsLayout {
             text = UiRect(card.x + 36, card.y, 160, card.height),
             value = UiRect(card.x + 205, card.y, 79, card.height),
             control =
-                UiRect(card.x + metrics.cardWidth - 37, card.y + (card.height - 18) / 2, 28, 18),
+                UiRect(
+                    card.x + metrics.cardWidth - 37,
+                    snapToGrid(card.y + (card.height - 27) / 2),
+                    28,
+                    27,
+                ),
         )
     }
 
@@ -120,6 +96,8 @@ internal object SettingsLayout {
     private fun safeTextWidth(value: String): Int =
         runCatching { MenuFonts.textWidth(value) }
             .getOrElse { value.codePointCount(0, value.length) * 8 }
+
+    private fun snapToGrid(value: Int): Int = ((value + 4) / 9) * 9
 
     private fun roundToGrid(value: Int): Int = ((value + 8) / 9) * 9
 }
