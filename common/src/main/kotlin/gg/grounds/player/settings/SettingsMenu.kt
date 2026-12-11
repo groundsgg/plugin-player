@@ -57,6 +57,7 @@ class SettingsMenu<P : Audience>(
         val tokenOwner: UUID = UUID.randomUUID()
         @Volatile var read: Read? = null
         var state: State? = null
+        var uiState = SettingsUiState(Tab.GENERAL)
     }
 
     private class Read(var tab: Tab, var openingShown: Boolean = false)
@@ -220,6 +221,7 @@ class SettingsMenu<P : Audience>(
                         messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
                     } else {
                         state.tab = read.tab
+                        session.uiState = SettingsUiState(read.tab)
                         session.state = state
                         show(session, state)
                     }
@@ -397,7 +399,12 @@ class SettingsMenu<P : Audience>(
                 }
             }
             else -> {
-                Tab.entries.firstOrNull { it.key == action }?.let { state.tab = it }
+                Tab.entries
+                    .firstOrNull { it.key == action }
+                    ?.let {
+                        state.tab = it
+                        session.uiState = SettingsUiState(it)
+                    }
                 state.tab.previews
                     .firstOrNull { it.key == action }
                     ?.let { state.previews[it] = !(state.previews[it] ?: true) }
