@@ -21,7 +21,7 @@ internal data class MenuMetrics(
 /** Shared logical dimensions for every Settings page. */
 internal object SettingsLayout {
     private const val CARD_X = 13
-    private const val BASE_CARD_HEIGHT = 45
+    private const val BASE_CARD_HEIGHT = 54
     private const val CARD_GAP = 9
     private const val CONTENT_TOP = 117
     private const val CANVAS_WIDTH = 356

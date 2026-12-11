@@ -44,7 +44,9 @@ class RegionTabTest {
 
     /** The canvas pixel of a place on the map. */
     private fun at(lat: Double, lon: Double): Pair<Int, Int> =
-        WorldMap.project(lat, lon).let { (x, y) -> SettingsMenu.X + x to RegionTab.MAP_Y + y }
+        WorldMap.project(lat, lon).let { (x, y) ->
+            SettingsMenu.X + x to SettingsRenderer.MAP_TOP + y
+        }
 
     @Test
     fun `the map is the rasterised world, continents where they belong`() {
@@ -118,14 +120,14 @@ class RegionTabTest {
         val picked = layout("eu", emptySet())
         val (x, y) = at(48.0, 10.0)
         assertNull(ClientSim.clickAt(picked, x, y))
-        val rowX = SettingsMenu.X + 20
+        val rowX = SettingsMenu.X + 220
         assertEquals(
             RegionTab.AUTOMATIC,
-            ClientSim.clickAt(picked, rowX, RegionTab.ROW_Y + 13),
+            ClientSim.clickAt(picked, rowX, SettingsRenderer.REGION_CARD_TOP + 35),
             "automatic row clicks while a region is set",
         )
         assertNull(
-            ClientSim.clickAt(canvas, rowX, RegionTab.ROW_Y + 13),
+            ClientSim.clickAt(canvas, rowX, SettingsRenderer.REGION_CARD_TOP + 35),
             "and not while it is already automatic",
         )
     }
@@ -152,28 +154,39 @@ class RegionTabTest {
     @Test fun `no label is painted over`() = variants.forEach(ClientSim::assertNoCoveredText)
 
     @Test
-    fun `the status row's text stays clear of the toggle, in any language`() {
-        val toggle = SettingsMenu.X + MenuArt.ROW_W - 32
+    fun `region value and permanent mode names remain separate in all languages`() {
         for (c in variants) {
             val labels = c.elements.filterIsInstance<Element.Label>()
-            val (label, value) = labels.filter { it.y == RegionTab.ROW_Y + 4 }.sortedBy { it.x }
-            assertTrue(
-                label.x + label.width + 4 <= value.x,
-                "'${label.text}' runs into '${value.text}'",
-            )
-            for (line in listOf(value, labels.single { it.y == RegionTab.ROW_Y + 15 })) {
-                assertTrue(line.x + line.width + 4 <= toggle, "'${line.text}' runs into the toggle")
+            val modes =
+                labels.filter { it.y == SettingsRenderer.REGION_CARD_TOP + 28 }.sortedBy { it.x }
+            assertEquals(2, modes.size)
+            modes.forEachIndexed { index, label ->
+                assertTrue(label.x >= SettingsMenu.X + 204 + index * 63)
+                assertTrue(label.x + label.width <= SettingsMenu.X + 204 + (index + 1) * 63)
+                assertTrue(label.y + 8 <= SettingsRenderer.REGION_CARD_TOP + 37)
             }
+            assertTrue(modes[0].x + modes[0].width <= modes[1].x)
+            assertTrue(modes[1].x + modes[1].width <= SettingsMenu.X + WorldMap.WIDTH)
+            assertEquals(
+                1,
+                c.elements.filterIsInstance<Element.Art>().count {
+                    it.sprite == MenuArt.v4ModeCheck
+                },
+            )
         }
     }
 
     @Test
-    fun `the hint beside the heading leaves the heading room, in any language`() {
-        for (c in variants) {
-            val (heading, hint) =
-                c.elements.filterIsInstance<Element.Label>().filter { it.y == 9 }.sortedBy { it.x }
-            // the hand icon sits 12 px left of the hint
-            assertTrue(heading.x + heading.width + 16 <= hint.x - 12, "'${hint.text}' is too long")
+    fun `the region hint occupies its own row below the heading`() {
+        for ((language, text) in texts) {
+            val c = layout(null, text = text)
+            val hint =
+                c.elements.filterIsInstance<Element.Label>().single {
+                    it.text == text(SettingsMessage.REGION_MENU_HINT)
+                }
+            assertEquals(SettingsRenderer.MAP_TOP - 18, hint.y, language)
+            assertTrue(hint.x >= SettingsMenu.X + 12)
+            assertTrue(hint.x + hint.width <= SettingsMenu.X + WorldMap.WIDTH)
         }
     }
 
@@ -182,14 +195,19 @@ class RegionTabTest {
         val dots =
             WorldMap.ZONES.map { WorldMap.project(it.lat, it.lon) }
                 .distinct()
-                .map { (zx, zy) -> listOf(SettingsMenu.X + zx - 1, RegionTab.MAP_Y + zy - 1, 3, 3) }
+                .map { (zx, zy) ->
+                    listOf(SettingsMenu.X + zx - 1, SettingsRenderer.MAP_TOP + zy - 1, 3, 3)
+                }
         for ((language, text) in texts) {
             val tags =
                 Continent.entries.map { continent ->
-                    RegionTab.tagBox(SettingsMenu.X, continent, text(continent.title)).let {
-                        (left, top, width) ->
-                        listOf(left, top, width, MenuArt.PILL_H)
-                    }
+                    RegionTab.tagBox(
+                            SettingsMenu.X,
+                            continent,
+                            text(continent.title),
+                            SettingsRenderer.MAP_TOP,
+                        )
+                        .let { (left, top, width) -> listOf(left, top, width, MenuArt.PILL_H) }
                 }
             val overlaps = { a: List<Int>, b: List<Int> ->
                 a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
@@ -223,10 +241,10 @@ class RegionTabTest {
     }
 
     @Test
-    fun `the whole settings menu fits a 1080p screen at GUI scale 4`() {
+    fun `the settings width fits and full height scrolls rather than shrinking cards`() {
         // 480 x 270 GUI px, minus the dialog's margins, title bar and button row
         assertTrue(canvas.width <= 480 - 2 * 16, "${canvas.width} px wide")
-        assertTrue(MenuArt.TAB_H <= 270 - 75)
+        assertTrue(canvas.lineCount * 9 > 270 - 75)
     }
 
     @Test

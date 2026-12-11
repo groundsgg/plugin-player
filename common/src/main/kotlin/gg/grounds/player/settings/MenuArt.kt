@@ -270,6 +270,17 @@ internal object MenuArt {
     val v4CardEdge = sprite("v4_card_edge", 1, 9)
     val v4HeaderEdge = sprite("v4_header_edge", 1, 9)
     val v4DimEdge = sprite("v4_dim_edge", 1, 9)
+    val v4HeaderTall = sprite("v4_header_tall", 9, 27)
+    val v4HeaderTallEdge = sprite("v4_header_tall_edge", 1, 27)
+    val v4FrameFillTall = sprite("v4_frame_fill_tall", 9, 27)
+    val v4FrameFillTallEdge = sprite("v4_frame_fill_tall_edge", 1, 27)
+    val v4CardTall = sprite("v4_card_tall", 9, 27)
+    val v4CardTallEdge = sprite("v4_card_tall_edge", 1, 27)
+    val v4ModeCheck = sprite("v4_mode_check", 6, 7)
+    val v4MapBackdrop = sprite("v4_map_backdrop", 9, 144)
+    val v4MapBackdropEdge = sprite("v4_map_backdrop_edge", 1, 144)
+    val v4LanguageWide = sprite("v4_language_wide", 144, 18)
+    val v4LanguageWideSelected = sprite("v4_language_wide_selected", 144, 18)
 
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {

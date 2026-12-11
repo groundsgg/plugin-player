@@ -61,16 +61,91 @@ class LanguageSettingsFlowTest {
         c.children().forEach { yieldAll(nodes(it)) }
     }
 
-    private fun languageClick(dialog: SettingsDialog): Key {
-        val node =
-            nodes(dialog.body).first {
-                val hover = it.hoverEvent()?.value() as? Component
-                hover != null && plain.serialize(hover) == "Next" && it.clickEvent() != null
+    private fun languageClick(
+        menu: SettingsMenu<TestPlayer>,
+        player: TestPlayer,
+        platform: Platform,
+    ): Key {
+        val main = platform.dialog()
+        val open =
+            nodes(main.body).first {
+                (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == "Language" &&
+                    it.clickEvent() != null
             }
-        return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
+        menu.onClick(player, (open.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key())
+        val popup = platform.dialog()
+        val choice =
+            nodes(popup.body).first {
+                (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == "Deutsch" &&
+                    it.clickEvent() != null
+            }
+        return (choice.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
+    }
+
+    @Test
+    fun `language popup cancel and same choice stay local and keep the original preference`() {
+        Backend().use { backend ->
+            val platform = Platform()
+            val player = TestPlayer()
+            menu(platform, backend).use { menu ->
+                menu.open(player)
+                val main = platform.dialog()
+                val language =
+                    nodes(main.body).first {
+                        (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
+                            "Language" && it.clickEvent() != null
+                    }
+                menu.onClick(
+                    player,
+                    (language.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key(),
+                )
+                val popup = platform.dialog()
+                val options =
+                    nodes(popup.body)
+                        .mapNotNull { it.hoverEvent()?.value() as? Component }
+                        .map(plain::serialize)
+                        .toSet()
+                assertTrue(
+                    "English" in options &&
+                        "Deutsch" in options &&
+                        "français" in options &&
+                        "español" in options
+                )
+                val english =
+                    nodes(popup.body).first {
+                        (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
+                            "English" && it.clickEvent() != null
+                    }
+                menu.onClick(
+                    player,
+                    (english.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key(),
+                )
+                val again = platform.dialog()
+                val open =
+                    nodes(again.body).first {
+                        (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
+                            "Language" && it.clickEvent() != null
+                    }
+                menu.onClick(
+                    player,
+                    (open.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key(),
+                )
+                val second = platform.dialog()
+                val close = nodes(second.body).first { it.clickEvent() != null }
+                menu.onClick(
+                    player,
+                    (close.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key(),
+                )
+                platform.dialog()
+                assertEquals(2, backend.requests.size)
+                assertEquals("en", backend.language)
+                assertTrue(platform.languages.isEmpty())
+            }
+        }
     }
 
     private class Backend : AutoCloseable {
+        val requests = LinkedBlockingQueue<String>()
         @Volatile var language = "en"
         @Volatile var fail = false
         val server =
@@ -78,6 +153,7 @@ class LanguageSettingsFlowTest {
                 createContext("/") { exchange ->
                     var status = 200
                     val path = exchange.requestURI.path
+                    requests.add("${exchange.requestMethod} $path")
                     val body =
                         when {
                             path.startsWith("/v1/players/") && path.endsWith("/settings") ->
@@ -137,7 +213,7 @@ class LanguageSettingsFlowTest {
             val player = TestPlayer()
             menu(platform, backend).use { menu ->
                 menu.open(player)
-                menu.onClick(player, languageClick(platform.dialog()))
+                menu.onClick(player, languageClick(menu, player, platform))
                 assertEquals("de", platform.languages.poll(5, TimeUnit.SECONDS))
                 assertEquals("de", backend.language)
                 val translated = platform.dialog()
@@ -158,7 +234,7 @@ class LanguageSettingsFlowTest {
             val player = TestPlayer()
             menu(platform, backend).use { menu ->
                 menu.open(player)
-                menu.onClick(player, languageClick(platform.dialog()))
+                menu.onClick(player, languageClick(menu, player, platform))
                 platform.dialog() // The accepted click first shows its optimistic language.
                 assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
                 assertTrue(plain.serialize(platform.dialog().body).contains("English"))
@@ -176,7 +252,7 @@ class LanguageSettingsFlowTest {
             val player = TestPlayer()
             menu(platform, backend).use { menu ->
                 menu.open(player)
-                menu.onClick(player, languageClick(platform.dialog()))
+                menu.onClick(player, languageClick(menu, player, platform))
                 assertEquals("grounds:locale" to 0, platform.refreshes.poll(5, TimeUnit.SECONDS))
                 assertTrue(plain.serialize(platform.dialog().body).contains("Deutsch"))
                 assertEquals("de", backend.language)

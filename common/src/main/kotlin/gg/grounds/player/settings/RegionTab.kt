@@ -44,9 +44,8 @@ internal object RegionTab {
     }
 
     /**
-     * Draws the tab with the map's left edge at [x]: the hint beside the heading, the map and the
-     * status row. [region] is the stored code (null = nearest), [live] the region codes that are up
-     * right now.
+     * Draws the full map at [x]/[mapY], its hint above it, and optionally the legacy status row.
+     * [region] is the stored code (null = nearest), [live] the region codes that are up right now.
      */
     fun draw(
         c: BodyCanvas,
@@ -54,6 +53,8 @@ internal object RegionTab {
         region: String?,
         live: Set<String>,
         text: (SettingsMessage) -> String,
+        mapY: Int = MAP_Y,
+        showStatus: Boolean = true,
     ) {
         val picked = Continent.of(region)
         val right = x + MenuArt.ROW_W
@@ -61,24 +62,31 @@ internal object RegionTab {
         // beside the heading, right-aligned: a pointing hand and what to do
         val hint = text(SettingsMessage.REGION_MENU_HINT)
         val hintX = right - MenuFonts.textWidth(hint)
-        c.art(MenuArt.iconHand, hintX - 12, 9)
-        c.label(hint, hintX, 9, DARK, shadow = false)
+        c.art(MenuArt.iconHand, hintX - 12, mapY - 18)
+        c.label(hint, hintX, mapY - 18, DARK, shadow = false)
 
         // Sea, land, datacentres, then the name tags: a later line paints over an earlier one,
         // and within a line art goes in the order it was added.
-        c.art(MenuArt.seaLeft, x - 1, MAP_Y - 1)
-        c.art(MenuArt.seaRight, x - 1 + MenuArt.SEA_W / 2, MAP_Y - 1)
+        c.art(MenuArt.seaLeft, x - 1, mapY - 1)
+        c.art(MenuArt.seaRight, x - 1 + MenuArt.SEA_W / 2, mapY - 1)
         for (continent in Continent.entries) {
             val b = WorldMap.bounds(continent)
             // a stored continent without servers is not lit
             val lit = MenuArt.landsPicked[continent]?.takeIf { continent == picked }
-            if (lit != null) c.art(lit, x + b.x - 1, MAP_Y + b.y - 1)
-            else c.art(MenuArt.lands.getValue(continent), x + b.x, MAP_Y + b.y)
+            if (lit != null) c.art(lit, x + b.x - 1, mapY + b.y - 1)
+            else c.art(MenuArt.lands.getValue(continent), x + b.x, mapY + b.y)
         }
         for ((zx, zy) in WorldMap.ZONES.map { WorldMap.project(it.lat, it.lon) }.distinct()) {
-            c.art(MenuArt.zone, x + zx - 1, MAP_Y + zy - 1)
+            c.art(MenuArt.zone, x + zx - 1, mapY + zy - 1)
         }
-        for (continent in Continent.entries) nameTag(c, x, continent, continent == picked, text)
+        for (continent in Continent.entries) nameTag(
+            c,
+            x,
+            continent,
+            continent == picked,
+            text,
+            mapY,
+        )
 
         bands.forEachIndexed { line, runs ->
             for ((continent, rx, w) in runs) {
@@ -86,7 +94,7 @@ internal object RegionTab {
                     if (continent.pickable && continent != picked) pick(continent) else null
                 c.hit(
                     x + rx,
-                    MAP_Y + line * MenuFonts.LINE_HEIGHT,
+                    mapY + line * MenuFonts.LINE_HEIGHT,
                     w,
                     MenuFonts.LINE_HEIGHT,
                     action,
@@ -95,15 +103,20 @@ internal object RegionTab {
             }
         }
 
-        statusRow(c, x, region, picked, text)
+        if (showStatus) statusRow(c, x, region, picked, text)
     }
 
     /** The tag's left, top and width for [name] on [continent], kept inside the map. */
-    internal fun tagBox(x: Int, continent: Continent, name: String): Triple<Int, Int, Int> {
+    internal fun tagBox(
+        x: Int,
+        continent: Continent,
+        name: String,
+        mapY: Int = MAP_Y,
+    ): Triple<Int, Int, Int> {
         val (px, py) = WorldMap.project(continent.labelLat, continent.labelLon)
         val width = MenuFonts.textWidth(name) + 6
         val left = (x + px - width / 2).coerceIn(x, x + WorldMap.WIDTH - width)
-        return Triple(left, MAP_Y + py - MenuArt.PILL_H / 2, width)
+        return Triple(left, mapY + py - MenuArt.PILL_H / 2, width)
     }
 
     /** A dark pill with the continent's name, gold for the picked one. */
@@ -113,9 +126,10 @@ internal object RegionTab {
         continent: Continent,
         picked: Boolean,
         text: (SettingsMessage) -> String,
+        mapY: Int,
     ) {
         val name = text(continent.title)
-        val (left, top, width) = tagBox(x, continent, name)
+        val (left, top, width) = tagBox(x, continent, name, mapY)
         c.art(MenuArt.pillLeft, left, top)
         var cursor = left + 2
         val middle = width - 4

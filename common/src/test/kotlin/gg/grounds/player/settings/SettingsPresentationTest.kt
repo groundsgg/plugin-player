@@ -88,6 +88,7 @@ class SettingsPresentationTest {
                         SettingsPresentationTest::class
                             .java
                             .getResourceAsStream("$base$suffix.properties")!!
+                            .bufferedReader(Charsets.UTF_8)
                             .use(::load)
                     }
                 suffix.ifEmpty { "en" } to

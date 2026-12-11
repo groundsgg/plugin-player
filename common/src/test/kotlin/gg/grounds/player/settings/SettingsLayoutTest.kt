@@ -27,7 +27,7 @@ class SettingsLayoutTest {
                 bounds.last().y - bounds.first().y + bounds.last().height,
             )
         }
-        assertEquals(45, metrics.cardHeight)
+        assertEquals(54, metrics.cardHeight)
     }
 
     @Test

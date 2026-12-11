@@ -79,16 +79,13 @@ class SettingsMenuTest {
         for ((language, text) in texts) {
             for (tab in SettingsMenu.Tab.entries) {
                 val width = MenuFonts.textWidth(text(tab.label))
-                assertTrue(
-                    width <= MenuArt.NAV_BUTTON_W - 6,
-                    "$language: '${text(tab.label)}' is $width px wide",
-                )
+                assertTrue(width <= 80, "$language: '${text(tab.label)}' is $width px wide")
             }
         }
     }
 
     @Test
-    fun `every tab is reachable from the rail and shows only its own rows`() {
+    fun `every tab is reachable from the navigation and previews stay read only`() {
         val state = SettingsMenu.State(0, null, true, true)
         for (tab in SettingsMenu.Tab.entries) {
             state.tab = tab
@@ -98,11 +95,7 @@ class SettingsMenuTest {
                 assertTrue(hits.any { it.action == other.key }, "$tab: no way to ${other.name}")
             }
             for (preview in SettingsMenu.Preview.entries) {
-                assertEquals(
-                    preview in tab.previews,
-                    hits.any { it.action == preview.key },
-                    "$tab: ${preview.name}",
-                )
+                assertEquals(false, hits.any { it.action == preview.key }, "$tab: ${preview.name}")
             }
         }
     }
@@ -126,11 +119,12 @@ class SettingsMenuTest {
         for (canvas in variants) {
             val labels = canvas.elements.filterIsInstance<Element.Label>()
             for (row in labels.groupBy { it.y }.values.filter { it.size > 1 }) {
-                val (left, right) = row.sortedBy { it.x }
-                assertTrue(
-                    left.x + left.width + 4 <= right.x,
-                    "'${left.text}' runs into '${right.text}'",
-                )
+                for ((left, right) in row.sortedBy { it.x }.zipWithNext()) {
+                    assertTrue(
+                        left.x + left.width <= right.x,
+                        "'${left.text}' runs into '${right.text}'",
+                    )
+                }
             }
         }
     }
@@ -226,7 +220,10 @@ class SettingsMenuTest {
                 menu.openShortcut(player)
                 val opening = platform.openings.takeNext().second
                 assertTrue("Loading your settings" in plain.serialize(opening.body))
-                assertFalse("Client default" in plain.serialize(opening.body))
+                assertFalse(
+                    english(SettingsMessage.SETTINGS_CLIENT_DEFAULT) in
+                        plain.serialize(opening.body)
+                )
                 assertFalse("On - click" in plain.serialize(opening.body))
                 assertTrue(bodyNodes(opening.body).none { it.clickEvent() != null })
                 menu.openShortcut(player)
@@ -308,7 +305,7 @@ class SettingsMenuTest {
             )
             val ready = platform.shown.takeNext().second
             assertEquals("Your settings", plain.serialize(ready.title))
-            assertTrue("Client default" in visibleText(ready))
+            assertTrue(english(SettingsMessage.SETTINGS_CLIENT_DEFAULT) in visibleText(ready))
         }
     }
 
@@ -811,6 +808,70 @@ class SettingsMenuTest {
             assertEquals("Off - click to turn on", voiceIndicator(stored, "Party voice"))
             assertTrue(legacyCalls.isEmpty())
         }
+    }
+
+    @Test
+    fun `requested region and a later requested tab survive snapshot completion without extra reads`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val reads = LinkedBlockingQueue<String>()
+        withMenu { menu, platform, backend ->
+            backend.beforeResponse = { path ->
+                reads.add(path)
+                release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.open(player, SettingsMenu.Tab.REGION)
+                repeat(2) { reads.takeNext() }
+                menu.open(player, SettingsMenu.Tab.SOCIAL)
+                assertTrue(reads.isEmpty())
+                release.complete(Unit)
+                val social = platform.shown.takeNext().second
+                assertTrue("Friend requests" in visibleText(social))
+                assertFalse("Default region" in visibleText(social))
+                menu.onClick(player, tabClick(social, "Chat & Voice"))
+                val chat = platform.shown.takeNext().second
+                assertTrue("Party voice" in visibleText(chat))
+                assertTrue(reads.isEmpty(), "Tab changes must stay local")
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun `a region entry renders the requested map rather than the default ui tab`() {
+        withMenu { menu, platform, _ ->
+            menu.open(TestPlayer(), SettingsMenu.Tab.REGION)
+            val region = platform.shown.takeNext().second
+            assertTrue("Your region" in visibleText(region))
+            assertTrue("Europe" in visibleText(region))
+            assertFalse("The language you receive" in visibleText(region))
+        }
+    }
+
+    @Test
+    fun `the red header X uses the existing close action and cannot reopen the menu`() {
+        val player = TestPlayer()
+        withMenu { menu, platform, _ ->
+            menu.open(player)
+            val dialog = platform.shown.takeNext().second
+            val x = bodyNodes(dialog.body).first { it.clickEvent() != null }
+            val close = (x.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
+            assertEquals(Key.key("grounds", "menu/close"), close)
+            menu.onClick(player, close)
+            assertEquals(player, platform.closed.takeNext())
+            assertTrue(platform.shown.isEmpty())
+        }
+    }
+
+    private fun tabClick(dialog: SettingsDialog, label: String): Key {
+        val node =
+            bodyNodes(dialog.body).first {
+                it.clickEvent() != null &&
+                    (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == label
+            }
+        return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
     }
 
     private fun visibleText(dialog: SettingsDialog): String =

@@ -85,10 +85,14 @@ internal object SettingsArtwork {
             g.fillRect(x, y, width, height)
         }
         when (s.name.removeSuffix("_edge")) {
-            "v4_frame_fill" -> fill(0xffc6c6c6.toInt())
-            "v4_card" -> fill(0xffb3b3b3.toInt())
+            "v4_frame_fill",
+            "v4_frame_fill_tall",
+            "v4_map_backdrop" -> fill(0xffc6c6c6.toInt())
+            "v4_card",
+            "v4_card_tall" -> fill(0xffb3b3b3.toInt())
             "v4_dim" -> fill(0x80000000.toInt())
-            "v4_header" -> fill(0xff373737.toInt())
+            "v4_header",
+            "v4_header_tall" -> fill(0xff373737.toInt())
             "v4_frame_top" -> {
                 fill(0xffc6c6c6.toInt())
                 fill(0xff171717.toInt(), 0, 0, w, 1)
@@ -108,6 +112,11 @@ internal object SettingsArtwork {
                 fill(0xffc6c6c6.toInt())
                 fill(0xff555555.toInt(), w - 2, 0, 1, h)
                 fill(0xff171717.toInt(), w - 1, 0, 1, h)
+            }
+            "v4_mode_check" -> {
+                g.color = Color(0xff282828.toInt(), true)
+                g.drawLine(0, 3, 2, 5)
+                g.drawLine(2, 5, 5, 1)
             }
             else -> {
                 fill(0xff171717.toInt())
@@ -131,7 +140,7 @@ internal object SettingsArtwork {
                     val x = if (s.name.endsWith("automatic")) 2 else w / 2 + 1
                     fill(0xffb6a36a.toInt(), x, 2, w / 2 - 3, h - 4)
                 }
-                if (s.name == "v4_language_selected") {
+                if (s.name == "v4_language_selected" || s.name == "v4_language_wide_selected") {
                     g.color = Color(0xffd64b)
                     g.stroke = BasicStroke(2f)
                     g.drawLine(w - 16, 9, w - 12, 13)

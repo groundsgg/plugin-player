@@ -132,17 +132,21 @@ internal object SettingsPresentation {
 
     fun voiceStatus(group: String?): DisplayValue {
         if (group == null) return DisplayValue("", null)
-        return safeValue(group, VALUE_COLUMN_WIDTH)
+        return displayValue(group, VALUE_COLUMN_WIDTH)
     }
 
     fun regionValue(code: String?): String = regionDisplay(code).value
 
     fun regionDisplay(code: String?): DisplayValue {
         val raw = code?.uppercase() ?: return DisplayValue("", null)
-        return safeValue(raw, VALUE_COLUMN_WIDTH, code)
+        return displayValue(raw, VALUE_COLUMN_WIDTH, code)
     }
 
-    private fun safeValue(raw: String, maxWidth: Int, tooltipValue: String = raw): DisplayValue {
+    fun displayValue(
+        raw: String,
+        maxWidth: Int = VALUE_COLUMN_WIDTH,
+        tooltipValue: String = raw,
+    ): DisplayValue {
         val points = raw.codePoints().filter { it in MenuFonts.LABEL_RANGE }.toArray()
         val filtered = String(points, 0, points.size)
         val result = StringBuilder()

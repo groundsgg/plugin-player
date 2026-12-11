@@ -14,7 +14,12 @@ import net.kyori.adventure.text.format.TextColor
 internal sealed interface Element {
     val y: Int
 
-    data class Art(val sprite: MenuSprite, val x: Int, override val y: Int) : Element
+    data class Art(
+        val sprite: MenuSprite,
+        val x: Int,
+        override val y: Int,
+        val tint: TextColor = NamedTextColor.WHITE,
+    ) : Element
 
     data class Label(
         val text: String,
@@ -87,6 +92,46 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
     }
 
     fun art(sprite: MenuSprite, x: Int, y: Int) = apply { elements += Element.Art(sprite, x, y) }
+
+    /** Opaque tiled surface, partitioned around a future popup before modal masking. */
+    fun fill(rect: UiRect, tile: MenuSprite, edge: MenuSprite, cutout: UiRect? = null) = apply {
+        require(
+            rect.y % 9 == 0 && rect.height >= 0 && rect.height % tile.height == 0 && rect.width >= 0
+        )
+        require(edge.width == 1 && edge.height == tile.height)
+        require(cutout == null || (cutout.y % 9 == 0 && cutout.height % 9 == 0))
+        for (y in rect.y until rect.y + rect.height step tile.height) {
+            val spans =
+                if (cutout != null && y < cutout.y + cutout.height && cutout.y < y + tile.height) {
+                    listOf(
+                        rect.x to minOf(rect.x + rect.width, cutout.x),
+                        maxOf(rect.x, cutout.x + cutout.width) to rect.x + rect.width,
+                    )
+                } else listOf(rect.x to rect.x + rect.width)
+            for ((left, right) in spans) {
+                var x = left
+                while (x + tile.width <= right) {
+                    art(tile, x, y)
+                    x += tile.width
+                }
+                while (x < right) {
+                    art(edge, x, y)
+                    x++
+                }
+            }
+        }
+    }
+
+    /** Tints base artwork and text separately; a translucent art overlay cannot dim later text. */
+    fun tintBase(art: TextColor, text: TextColor) = apply {
+        elements.replaceAll { element ->
+            when (element) {
+                is Element.Art -> element.copy(tint = art)
+                is Element.Label -> element.copy(color = text)
+                is Element.Hit -> element
+            }
+        }
+    }
 
     fun label(
         text: String,
@@ -204,7 +249,7 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                     out +=
                         Component.text(e.sprite.glyph(dy).toString())
                             .font(MenuFonts.ART)
-                            .color(NamedTextColor.WHITE)
+                            .color(e.tint)
                             .shadowColor(ShadowColor.none())
                     cursor = e.x + e.sprite.advance
                 }

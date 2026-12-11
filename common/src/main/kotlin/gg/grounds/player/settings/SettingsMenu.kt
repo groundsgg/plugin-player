@@ -14,7 +14,6 @@ import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.slf4j.LoggerFactory
@@ -78,7 +77,7 @@ class SettingsMenu<P : Audience>(
         var tab: Tab = Tab.GENERAL,
         /** Region codes that were up when the menu opened, for the region tab's tooltips. */
         val live: Set<String> = emptySet(),
-        /** Preview toggles of the tabs that have no backend yet; kept for this menu only. */
+        /** Legacy local preview state; read-only preview cards expose no mutation action. */
         val previews: MutableMap<Preview, Boolean> =
             Preview.entries.associateWith { true }.toMutableMap(),
         globalChat: Boolean = true,
@@ -110,8 +109,8 @@ class SettingsMenu<P : Audience>(
     }
 
     /**
-     * The tabs down the left. General, region, social and alerts are persisted. Chat and gameplay
-     * still contain a few preview rows alongside their persisted settings.
+     * The six visible categories. General, region, social and alerts are persisted. Chat and
+     * gameplay still contain a few preview rows alongside their persisted settings.
      */
     enum class Tab(
         internal val label: SettingsMessage,
@@ -119,7 +118,7 @@ class SettingsMenu<P : Audience>(
     ) {
         GENERAL(SettingsMessage.SETTINGS_GENERAL),
         /** The world map ([RegionTab]); `/region` opens the menu here. */
-        REGION(SettingsMessage.REGION_MENU_TITLE),
+        REGION(SettingsMessage.SETTINGS_TAB_REGION),
         SOCIAL(SettingsMessage.SETTINGS_SOCIAL),
         CHAT(SettingsMessage.SETTINGS_TAB_CHAT, listOf(Preview.CHAT_FILTER)),
         ALERTS(SettingsMessage.SETTINGS_TAB_ALERTS),
@@ -132,10 +131,7 @@ class SettingsMenu<P : Audience>(
             Key.key(ClickTokens.NAMESPACE, "menu/settings/tab/${name.lowercase()}")
     }
 
-    /**
-     * A setting shown to try the layout before it has a backend: it toggles in the open menu and
-     * says so in its tooltip, but nothing stores or applies it.
-     */
+    /** A setting with no backend. The renderer shows its read-only preview label and tooltip. */
     internal enum class Preview(val title: SettingsMessage, val hint: SettingsMessage) {
         CHAT_FILTER(
             SettingsMessage.SETTINGS_CHAT_FILTER,
@@ -190,6 +186,8 @@ class SettingsMenu<P : Audience>(
                         Session(player, id)
                     }
                 } ?: return@onOwner
+            session.uiState = SettingsUiState(tab)
+            session.state?.tab = tab
             session.read?.let {
                 it.tab = tab
                 if (showOpening) showOpening(session, it)
@@ -294,9 +292,22 @@ class SettingsMenu<P : Audience>(
         val player = session.player
         val id = session.id
         when (action) {
-            LANGUAGE_PREVIOUS,
-            LANGUAGE_NEXT -> {
-                val language = step(state.language.value, LANGUAGES.size, action == LANGUAGE_NEXT)
+            SettingsRenderer.OPEN_LANGUAGE -> {
+                session.uiState = session.uiState.copy(modal = SettingsModal.Language)
+                show(session, state)
+            }
+            SettingsRenderer.CLOSE_MODAL -> {
+                session.uiState = session.uiState.copy(modal = null)
+                show(session, state)
+            }
+            in LANGUAGE_ACTIONS -> {
+                if (session.uiState.modal != SettingsModal.Language) return
+                val language = LANGUAGE_ACTIONS.getValue(action)
+                session.uiState = session.uiState.copy(modal = null)
+                if (language == state.language.value) {
+                    show(session, state)
+                    return
+                }
                 val code = LANGUAGES[language].code
                 save(
                     session,
@@ -511,7 +522,11 @@ class SettingsMenu<P : Audience>(
             )
         platform.show(
             player,
-            dialog(layout(state, text), tokens.revision(session.tokenOwner), text),
+            dialog(
+                SettingsRenderer.render(state, session.uiState, SettingsRenderer.metrics, text),
+                tokens.revision(session.tokenOwner),
+                text,
+            ),
         )
     }
 
@@ -565,10 +580,8 @@ class SettingsMenu<P : Audience>(
         private const val LOCALE_CHANNEL = "grounds:locale"
         /** The same for plugin-chat and the global chat setting. */
         private const val CHAT_SETTINGS_CHANNEL = "grounds:chat-settings"
-        private val LANGUAGE_PREVIOUS: Key =
-            Key.key(ClickTokens.NAMESPACE, "menu/settings/language/previous")
-        private val LANGUAGE_NEXT: Key =
-            Key.key(ClickTokens.NAMESPACE, "menu/settings/language/next")
+        private val LANGUAGE_ACTIONS =
+            LANGUAGES.indices.associateBy(SettingsRenderer::languageChoice)
         private val FRIEND_REQUESTS: Key =
             Key.key(ClickTokens.NAMESPACE, "menu/settings/friend-requests")
         private val PRIVATE_MESSAGES: Key =
@@ -595,22 +608,9 @@ class SettingsMenu<P : Audience>(
          */
         private const val BODY_SLACK = 32
 
-        // vanilla GUI text: dark grey without shadow on the panel, white with shadow on rows
+        // The unconfirmed opening state uses the same dark panel text as the ready renderer.
         private val DARK: TextColor = TextColor.color(0x404040)
-        // the divider's colour, dark enough to read on the light panel without a shadow
-        private val ACCENT: TextColor = TextColor.color(0x1f6f69)
-        /** The content panel starts right of the tabs; its rows sit 9 px in. */
-        private const val CX = MenuArt.NAV_W + 2
-        internal const val X = CX + 9
-        /** Row width: as wide as the region map, the widest content. */
-        private const val W = MenuArt.ROW_W
-        private const val NAV_X = 6
-        // rows on the 9 px grid, one free line between them
-        private const val ROW_Y = 36
-        private const val ROW_PITCH = 27
-
-        private fun step(index: Int, size: Int, forward: Boolean) =
-            Math.floorMod(index + if (forward) 1 else -1, size)
+        internal const val X = 13
 
         /**
          * A stored tag such as `de-DE` matches by language; anything unknown shows as the client's.
@@ -625,212 +625,39 @@ class SettingsMenu<P : Audience>(
             if (code == null) text(SettingsMessage.SETTINGS_NEAREST)
             else REGION_NAMES[code]?.let(text) ?: code.uppercase()
 
-        /**
-         * Tabs down the left, the open tab's settings on the right: a heading in the accent colour
-         * over a rule, then its rows (label white, current value yellow).
-         */
-        internal fun layout(state: State, text: (SettingsMessage) -> String): BodyCanvas {
-            // Every tab is the region tab's size, so switching tabs never resizes the dialog. +2: a
-            // glyph advances one px past its art, and the running width must never exceed the body
-            val c = frame()
-            nav(c, state.tab, text)
-            section(c, text(state.tab.label), 9)
-            when (state.tab) {
-                Tab.GENERAL -> general(c, state.language.value, text)
-                Tab.REGION -> RegionTab.draw(c, X, state.region.value, state.live, text)
-                Tab.SOCIAL -> social(c, state, text)
-                Tab.CHAT -> {
-                    toggleRow(
-                        c,
-                        y = ROW_Y,
-                        title = text(SettingsMessage.SETTINGS_GLOBAL_CHAT),
-                        description = text(SettingsMessage.SETTINGS_GLOBAL_CHAT_HINT),
-                        text = text,
-                        on = state.flags.getValue(Flag.GLOBAL_CHAT).value,
-                        action = GLOBAL_CHAT,
-                    )
-                    toggleRow(
-                        c,
-                        y = ROW_Y + ROW_PITCH,
-                        title = text(SettingsMessage.SETTINGS_PARTY_VOICE),
-                        description = text(SettingsMessage.SETTINGS_PARTY_VOICE_HINT),
-                        text = text,
-                        on = state.voice.partyVoice,
-                        action = PARTY_VOICE,
-                    )
-                    toggleRow(
-                        c,
-                        y = ROW_Y + 2 * ROW_PITCH,
-                        title = text(SettingsMessage.SETTINGS_VOICE_HINTS),
-                        description = text(SettingsMessage.SETTINGS_VOICE_HINTS_HINT),
-                        text = text,
-                        on = state.voice.hints,
-                        action = VOICE_HINTS,
-                    )
-                    infoRow(
-                        c,
-                        y = ROW_Y + 3 * ROW_PITCH,
-                        title = text(SettingsMessage.SETTINGS_VOICE),
-                        value = voiceName(state.voiceStatus, text),
-                        description = text(SettingsMessage.SETTINGS_VOICE_HINT),
-                    )
-                    toggleRow(
-                        c,
-                        y = ROW_Y + 4 * ROW_PITCH,
-                        title = text(SettingsMessage.SETTINGS_MENTION_SOUND),
-                        description = text(SettingsMessage.SETTINGS_MENTION_SOUND_HINT),
-                        text = text,
-                        on = state.flags.getValue(Flag.MENTION_SOUNDS).value,
-                        action = MENTION_SOUNDS,
-                    )
-                    previews(c, state, text, first = 5)
-                }
-                Tab.GAMEPLAY -> {
-                    toggleRow(
-                        c,
-                        y = ROW_Y,
-                        title = text(SettingsMessage.SETTINGS_SIDEBAR),
-                        description = text(SettingsMessage.SETTINGS_SIDEBAR_HINT),
-                        text = text,
-                        on = state.flags.getValue(Flag.SIDEBAR).value,
-                        action = SIDEBAR,
-                    )
-                    previews(c, state, text, first = 1)
-                }
-                Tab.ALERTS ->
-                    Alert.entries.forEachIndexed { i, alert ->
-                        toggleRow(
-                            c,
-                            ROW_Y + i * ROW_PITCH,
-                            text(alert.title),
-                            text(alert.hint),
-                            state.flags.getValue(alert.flag).value,
-                            alert.key,
-                            text,
-                        )
-                    }
-            }
-            return c
-        }
-
-        /** The open tab's preview rows, from row [first] down. */
-        private fun previews(
-            c: BodyCanvas,
-            state: State,
-            text: (SettingsMessage) -> String,
-            first: Int,
-        ) {
-            state.tab.previews.forEachIndexed { i, preview ->
-                toggleRow(
-                    c,
-                    y = ROW_Y + (first + i) * ROW_PITCH,
-                    title = text(preview.title),
-                    description = text(preview.hint),
-                    text = text,
-                    on = state.previews[preview] ?: true,
-                    action = preview.key,
-                    note = text(SettingsMessage.SETTINGS_PREVIEW_ONLY),
-                )
-            }
-        }
-
-        private fun frame() =
-            BodyCanvas(CX + MenuArt.REGION_W + 2, MenuArt.TAB_H).apply {
-                art(MenuArt.navPanel3, 0, 0)
-                art(MenuArt.contentLeft, CX, 0)
-                art(MenuArt.contentRight, CX + MenuArt.REGION_W / 2, 0)
-            }
+        internal fun layout(state: State, text: (SettingsMessage) -> String): BodyCanvas =
+            SettingsRenderer.render(
+                state,
+                SettingsUiState(state.tab),
+                SettingsRenderer.metrics,
+                text,
+            )
 
         internal fun openingLayout(
             tab: Tab,
             text: (SettingsMessage) -> String,
             language: Int? = null,
         ): BodyCanvas =
-            frame().apply {
-                nav(this, tab, text, enabled = false)
-                section(this, text(tab.label), 9)
-                if (tab == Tab.GENERAL && language != null) {
-                    general(this, language, text)
-                    // The value is confirmed; actions wait for the full, fresh snapshot.
-                    elements.removeAll { it is Element.Hit }
-                } else {
-                    label(
-                        text(SettingsMessage.SETTINGS_LOADING),
-                        X + 6,
-                        ROW_Y + 5,
-                        NamedTextColor.GRAY,
-                    )
-                }
-            }
-
-        private fun nav(
-            c: BodyCanvas,
-            selectedTab: Tab,
-            text: (SettingsMessage) -> String,
-            enabled: Boolean = true,
-        ) {
-            Tab.entries.forEachIndexed { i, tab ->
-                val y = 9 + i * ROW_PITCH
-                val selected = tab == selectedTab
-                val label = text(tab.label)
-                c.art(if (selected) MenuArt.navSelected else MenuArt.navButton, NAV_X, y)
-                c.label(
-                    label,
-                    NAV_X + (MenuArt.NAV_BUTTON_W - MenuFonts.textWidth(label)) / 2 + 1,
-                    y + 5,
-                    if (selected) DARK else NamedTextColor.WHITE,
-                    shadow = !selected,
+            SettingsRenderer.render(
+                    State(language ?: 0, null, true, true, tab = tab),
+                    SettingsUiState(tab),
+                    SettingsRenderer.metrics,
+                    text,
                 )
-                if (enabled)
-                    c.hit(
-                        NAV_X,
-                        y,
-                        MenuArt.NAV_BUTTON_W,
-                        18,
-                        tab.key,
-                        Component.text(label, NamedTextColor.GRAY),
-                    )
-            }
-        }
-
-        private fun general(c: BodyCanvas, language: Int, text: (SettingsMessage) -> String) {
-            choiceRow(
-                c,
-                y = ROW_Y,
-                title = text(SettingsMessage.SETTINGS_LANGUAGE),
-                value =
-                    LANGUAGES[language].let {
-                        if (it.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
-                        else it.name
-                    },
-                description = text(SettingsMessage.SETTINGS_LANGUAGE_HINT),
-                note = text(SettingsMessage.SETTINGS_LANGUAGE_NOTE),
-                text = text,
-                previous = LANGUAGE_PREVIOUS,
-                next = LANGUAGE_NEXT,
-            )
-        }
-
-        private fun social(c: BodyCanvas, state: State, text: (SettingsMessage) -> String) {
-            toggleRow(
-                c,
-                y = ROW_Y,
-                title = text(SettingsMessage.SETTINGS_FRIEND_REQUESTS),
-                description = text(SettingsMessage.SETTINGS_FRIEND_REQUESTS_HINT),
-                text = text,
-                on = state.flags.getValue(Flag.FRIEND_REQUESTS).value,
-                action = FRIEND_REQUESTS,
-            )
-            toggleRow(
-                c,
-                y = ROW_Y + ROW_PITCH,
-                title = text(SettingsMessage.SETTINGS_PRIVATE_MESSAGES),
-                description = text(SettingsMessage.SETTINGS_PRIVATE_MESSAGES_HINT),
-                text = text,
-                on = state.flags.getValue(Flag.PRIVATE_MESSAGES).value,
-                action = PRIVATE_MESSAGES,
-            )
-        }
+                .apply {
+                    elements.removeAll { it is Element.Hit }
+                    if (language == null) {
+                        val top = SettingsRenderer.metrics.contentTop
+                        elements.removeAll { it is Element.Label && it.y >= top }
+                        label(
+                            text(SettingsMessage.SETTINGS_LOADING),
+                            49,
+                            top + 18,
+                            DARK,
+                            shadow = false,
+                        )
+                    }
+                }
 
         /** The voice row's value: where the player's voice is, or why there is none. */
         internal fun voiceName(status: VoiceStatus?, text: (SettingsMessage) -> String): String =
@@ -840,110 +667,6 @@ class SettingsMenu<P : Audience>(
                 else -> status.group ?: text(SettingsMessage.SETTINGS_VOICE_NEARBY)
             }
 
-        /** A heading on the grid line itself (dy 0), with its rule on the next line's top. */
-        private fun section(c: BodyCanvas, title: String, y: Int) {
-            c.label(title, X - 1, y, ACCENT, shadow = false)
-            // the rule spans a wide row: two of the 220 px ones, overlapping
-            c.art(MenuArt.divider, X, y + MenuFonts.LINE_HEIGHT)
-            c.art(MenuArt.divider, X + MenuArt.ROW_W - 220, y + MenuFonts.LINE_HEIGHT)
-        }
-
-        /** A wide row strip, drawn as its two halves. */
-        private fun row(c: BodyCanvas, y: Int) {
-            c.art(MenuArt.rowWideLeft, X, y)
-            c.art(MenuArt.rowWideRight, X + MenuArt.ROW_W / 2, y)
-        }
-
-        private fun choiceRow(
-            c: BodyCanvas,
-            y: Int,
-            title: String,
-            value: String,
-            description: String,
-            note: String,
-            previous: Key,
-            next: Key,
-            text: (SettingsMessage) -> String,
-        ) {
-            row(c, y)
-            c.label(title, X + 6, y + 5)
-            c.label(value, X + W - 42 - MenuFonts.textWidth(value), y + 5, NamedTextColor.YELLOW)
-            c.hit(
-                X,
-                y,
-                W - 38,
-                18,
-                null, // tooltip only, the arrows change it
-                Component.text()
-                    .append(Component.text(description, NamedTextColor.GRAY))
-                    .append(Component.newline())
-                    .append(Component.text(note, NamedTextColor.DARK_GRAY))
-                    .build(),
-            )
-            c.art(MenuArt.arrowLeft, X + W - 36, y + 2)
-            c.hit(
-                X + W - 37,
-                y,
-                16,
-                18,
-                previous,
-                Component.text(text(SettingsMessage.SETTINGS_PREVIOUS), NamedTextColor.GRAY),
-            )
-            c.art(MenuArt.arrowRight, X + W - 18, y + 2)
-            c.hit(
-                X + W - 19,
-                y,
-                16,
-                18,
-                next,
-                Component.text(text(SettingsMessage.SETTINGS_NEXT), NamedTextColor.GRAY),
-            )
-        }
-
-        /** A row that only shows a value: nothing to click, the tooltip explains it. */
-        private fun infoRow(
-            c: BodyCanvas,
-            y: Int,
-            title: String,
-            value: String,
-            description: String,
-        ) {
-            row(c, y)
-            c.label(title, X + 6, y + 5)
-            c.label(value, X + W - 8 - MenuFonts.textWidth(value), y + 5, NamedTextColor.YELLOW)
-            c.hit(X, y, W, 18, null, Component.text(description, NamedTextColor.GRAY))
-        }
-
-        private fun toggleRow(
-            c: BodyCanvas,
-            y: Int,
-            title: String,
-            description: String,
-            on: Boolean,
-            action: Key,
-            text: (SettingsMessage) -> String,
-            /** A third tooltip line, for previews that are not stored. */
-            note: String? = null,
-        ) {
-            row(c, y)
-            c.label(title, X + 6, y + 5)
-            c.art(if (on) MenuArt.toggleOn else MenuArt.toggleOff, X + W - 32, y + 2)
-            val tooltip =
-                Component.text()
-                    .append(Component.text(description, NamedTextColor.GRAY))
-                    .append(Component.newline())
-                    .append(
-                        if (on)
-                            Component.text(text(SettingsMessage.SETTINGS_ON), NamedTextColor.GREEN)
-                        else Component.text(text(SettingsMessage.SETTINGS_OFF), NamedTextColor.RED)
-                    )
-            if (note != null) {
-                tooltip.append(Component.newline())
-                tooltip.append(Component.text(note, NamedTextColor.DARK_GRAY))
-            }
-            c.hit(X, y, W, 18, action, tooltip.build())
-        }
-
         internal fun dialog(
             canvas: BodyCanvas,
             clickKey: (Key) -> Key,
@@ -951,7 +674,7 @@ class SettingsMenu<P : Audience>(
         ) =
             SettingsDialog(
                 title = Component.text(text(SettingsMessage.SETTINGS_TITLE)),
-                body = canvas.render(clickKey),
+                body = canvas.render { action -> if (action == CLOSE) CLOSE else clickKey(action) },
                 width = canvas.width + BODY_SLACK,
                 done = Component.text(text(SettingsMessage.SETTINGS_DONE)),
                 close = CLOSE,

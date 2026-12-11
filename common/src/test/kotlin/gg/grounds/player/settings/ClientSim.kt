@@ -156,9 +156,9 @@ internal object ClientSim {
             }
         }
 
-    private fun <T : Any> find(canvas: BodyCanvas, x: Int, y: Int, pick: (Area) -> T?): T? {
+    private fun <T : Any> find(layout: List<List<Area>>, x: Int, y: Int, pick: (Area) -> T?): T? {
         var result: T? = null
-        for (line in areas(canvas)) {
+        for (line in layout) {
             val visible = line.filter { it.visible }
             if (visible.isEmpty()) continue
             val inBounds =
@@ -175,10 +175,11 @@ internal object ClientSim {
     }
 
     /** The click a press at canvas pixel (x, y) sends, or null. */
-    fun clickAt(canvas: BodyCanvas, x: Int, y: Int): Key? = find(canvas, x, y) { it.click }
+    fun clickAt(canvas: BodyCanvas, x: Int, y: Int): Key? = find(areas(canvas), x, y) { it.click }
 
     /** The tooltip shown with the mouse at canvas pixel (x, y), or null. */
-    fun hoverAt(canvas: BodyCanvas, x: Int, y: Int): Component? = find(canvas, x, y) { it.hover }
+    fun hoverAt(canvas: BodyCanvas, x: Int, y: Int): Component? =
+        find(areas(canvas), x, y) { it.hover }
 
     /**
      * Every line nets exactly the canvas width and never runs outside ±width (so nothing wraps).
@@ -202,14 +203,23 @@ internal object ClientSim {
      * that happens to sit on the first of its lines.
      */
     fun assertHitsExact(canvas: BodyCanvas) {
+        val layout = areas(canvas)
         for (hit in canvas.elements.filterIsInstance<Element.Hit>()) {
             for (y in hit.y until hit.y + hit.h) {
                 for (x in listOf(hit.x, hit.x + hit.w / 2, hit.x + hit.w - 1)) {
                     if (hit.action != null) {
-                        assertEquals(hit.action, clickAt(canvas, x, y), "click at ($x, $y)")
+                        assertEquals(
+                            hit.action,
+                            find(layout, x, y) { it.click },
+                            "click at ($x, $y)",
+                        )
                     }
                     if (hit.hover != null) {
-                        assertEquals(hit.hover, hoverAt(canvas, x, y), "hover at ($x, $y)")
+                        assertEquals(
+                            hit.hover,
+                            find(layout, x, y) { it.hover },
+                            "hover at ($x, $y)",
+                        )
                     }
                 }
             }

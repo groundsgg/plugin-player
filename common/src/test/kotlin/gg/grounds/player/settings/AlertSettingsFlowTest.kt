@@ -148,7 +148,11 @@ class AlertSettingsFlowTest {
                 val platform = Platform()
                 val player = TestPlayer()
                 menu(platform, backend).use { menu ->
-                    menu.open(player, SettingsMenu.Tab.ALERTS)
+                    menu.open(
+                        player,
+                        if (setting == "party-invites") SettingsMenu.Tab.SOCIAL
+                        else SettingsMenu.Tab.ALERTS,
+                    )
                     menu.onClick(player, alertClick(platform.dialog(), setting))
                     platform.dialog()
                     assertEquals(
@@ -158,7 +162,11 @@ class AlertSettingsFlowTest {
                     )
                     assertTrue(platform.refreshes.isEmpty())
                     menu.forget(player)
-                    menu.open(player, SettingsMenu.Tab.ALERTS)
+                    menu.open(
+                        player,
+                        if (setting == "party-invites") SettingsMenu.Tab.SOCIAL
+                        else SettingsMenu.Tab.ALERTS,
+                    )
                     menu.onClick(player, alertClick(platform.dialog(), setting))
                     assertEquals(
                         false,
@@ -178,7 +186,11 @@ class AlertSettingsFlowTest {
                 val platform = Platform()
                 val player = TestPlayer()
                 menu(platform, backend).use { menu ->
-                    menu.open(player, SettingsMenu.Tab.ALERTS)
+                    menu.open(
+                        player,
+                        if (setting == "party-invites") SettingsMenu.Tab.SOCIAL
+                        else SettingsMenu.Tab.ALERTS,
+                    )
                     menu.onClick(player, alertClick(platform.dialog(), setting))
                     platform.dialog()
                     assertEquals(true, backend.writes.poll(5, TimeUnit.SECONDS))
