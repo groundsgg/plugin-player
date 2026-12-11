@@ -41,7 +41,11 @@ class MenuPackTest {
                 (0 until image.width).last { x ->
                     (0 until image.height).any { y -> image.getRGB(x, y) ushr 24 != 0 }
                 }
-            assertEquals(sprite.advance, rightmost + 2, sprite.name)
+            assertEquals(
+                sprite.advance,
+                (0.5f + (rightmost + 1) * sprite.height.toFloat() / image.height).toInt() + 1,
+                sprite.name,
+            )
         }
     }
 

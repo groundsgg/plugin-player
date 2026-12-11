@@ -9,6 +9,15 @@ import net.kyori.adventure.key.Key
 
 class SettingsModalRenderingTest {
     @Test
+    fun `modal masks accented title ink extending above its anchor line`() {
+        val canvas = BodyCanvas(240, 72)
+        canvas.label("Région", 60, 27, title = true)
+        canvas.modal(50, 18, 140, 9) { label("Popup", 55, 18) }
+        val text = ClientSim.lines(canvas.render()).flatten().joinToString("") { it.ch.toString() }
+        assertFalse("Région" in text)
+    }
+
+    @Test
     fun `modal masks background text and emits only popup hits within its bounds`() {
         val backgroundAction = Key.key("grounds", "settings/background")
         val leftAction = Key.key("grounds", "settings/popup/left")

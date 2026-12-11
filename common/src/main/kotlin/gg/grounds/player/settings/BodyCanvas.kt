@@ -178,12 +178,15 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                                 modal.intersects(
                                     element.x,
                                     element.y -
-                                        if (element.title) 0 else MenuFonts.TEXT_TOP_OVERHANG,
+                                        if (element.title) MenuFonts.TITLE_TOP_OVERHANG
+                                        else MenuFonts.TEXT_TOP_OVERHANG,
                                     element.x +
                                         element.width +
                                         if (element.shadow) MenuFonts.SHADOW_OFFSET else 0,
                                     element.y +
-                                        (if (element.title) MenuFonts.TITLE_GLYPH_HEIGHT
+                                        (if (element.title)
+                                            MenuFonts.TITLE_GLYPH_HEIGHT +
+                                                MenuFonts.TITLE_BOTTOM_OVERHANG
                                         else 8 + MenuFonts.TEXT_BOTTOM_OVERHANG) +
                                         if (element.shadow) MenuFonts.SHADOW_OFFSET else 0,
                                 )

@@ -27,6 +27,33 @@ internal object ClientSim {
         val hover: Component?,
     )
 
+    private val titleGlyphBounds: Map<Int, Pair<Int, Int>> by lazy {
+        val json =
+            com.google.gson.JsonParser.parseString(
+                    MenuPack.files()
+                        .getValue("assets/grounds/font/menu/title.json")
+                        .toString(Charsets.UTF_8)
+                )
+                .asJsonObject
+        buildMap {
+            json.getAsJsonArray("providers").forEach { element ->
+                val provider = element.asJsonObject
+                if (provider["type"].asString == "bitmap") {
+                    val top = 7 - provider["ascent"].asInt
+                    val bounds = top to top + provider["height"].asInt
+                    provider.getAsJsonArray("chars").forEach { row ->
+                        row.asString
+                            .codePoints()
+                            .filter { it != 0 }
+                            .forEach { cp -> putIfAbsent(cp, bounds) }
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun titleBounds(ch: Char): Pair<Int, Int> = titleGlyphBounds.getValue(ch.code)
+
     private data class Area(
         val left: Int,
         val top: Int,
@@ -102,7 +129,15 @@ internal object ClientSim {
                             )
                         }
                         g.font == MenuFonts.TITLE ->
-                            Area(x, top, x + g.advance, top + 16, g.ch != ' ', g.click, g.hover)
+                            Area(
+                                x,
+                                top + titleBounds(g.ch).first,
+                                x + g.advance,
+                                top + titleBounds(g.ch).second,
+                                g.ch != ' ',
+                                g.click,
+                                g.hover,
+                            )
                         else -> {
                             val dy = g.font?.value()?.substringAfterLast('_')?.toIntOrNull() ?: 0
                             Area(
@@ -189,7 +224,10 @@ internal object ClientSim {
         val arts = canvas.elements.filterIsInstance<Element.Art>()
         for (label in canvas.elements.filterIsInstance<Element.Label>()) {
             val line = label.y / MenuFonts.LINE_HEIGHT
-            val inkBottom = label.y + if (label.title) 16 else 8
+            val inkBottom =
+                label.y +
+                    if (label.title) MenuFonts.TITLE_GLYPH_HEIGHT + MenuFonts.TITLE_BOTTOM_OVERHANG
+                    else 8
             val right = label.x + label.width
             for (art in arts) {
                 val covers =

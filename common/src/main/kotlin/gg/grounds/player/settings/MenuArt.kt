@@ -7,13 +7,21 @@ package gg.grounds.player.settings
  * Only the shape lives here. The pixels are drawn by the test-side `MenuPack` and shipped in the
  * grounds-global PackSet, so [index] and the size must match the pack; `MenuPackTest` pins both.
  */
-internal class MenuSprite(val name: String, val index: Int, val width: Int, val height: Int) {
+internal class MenuSprite(
+    val name: String,
+    val index: Int,
+    val width: Int,
+    val height: Int,
+    val sourceSize: Int? = null,
+    val inkWidth: Int = width,
+) {
     /**
      * How far the client moves the cursor after this glyph: rightmost opaque column + 1, plus 1 px
-     * spacing. Every sprite reaches its right edge, so that is its width + 1.
+     * spacing. Legacy sprites reach their right edge. V4 icons have transparent source margins;
+     * their rounded logical ink width is registered independently from the bitmap quad width.
      */
     val advance: Int
-        get() = width + 1
+        get() = inkWidth + 1
 
     fun glyph(dy: Int): Char {
         require(dy in 0 until MenuFonts.LINE_HEIGHT)
@@ -207,6 +215,61 @@ internal object MenuArt {
 
     /** Every pickable continent's highlighted land, for [RegionTab]. */
     val landsPicked = landsPickedFirst + landsPickedLater
+
+    /** V4 pieces are small tiles: repeat/crop these to any measured window or popup bounds. */
+    val v4FrameFill = sprite("v4_frame_fill", 9, 9)
+    val v4FrameTop = sprite("v4_frame_top", 9, 9)
+    val v4FrameBottom = sprite("v4_frame_bottom", 9, 9)
+    val v4FrameLeft = sprite("v4_frame_left", 3, 9)
+    val v4FrameRight = sprite("v4_frame_right", 3, 9)
+    val v4Header = sprite("v4_header", 9, 9)
+    val v4Card = sprite("v4_card", 9, 9)
+    val v4Dim = sprite("v4_dim", 9, 9)
+    val v4Close = sprite("v4_close", 18, 18)
+    val v4Tab = sprite("v4_tab", 36, 27)
+    val v4TabSelected = sprite("v4_tab_selected", 36, 27)
+    val v4LanguageOption = sprite("v4_language_option", 126, 18)
+    val v4LanguageSelected = sprite("v4_language_selected", 126, 18)
+    val v4ModeAutomatic = sprite("v4_mode_automatic", 126, 18)
+    val v4ModeManual = sprite("v4_mode_manual", 126, 18)
+
+    /** Original 64px sources, sampled by Minecraft at 18px; transparent exterior is intentional. */
+    val v4Icons =
+        listOf(
+                "general",
+                "region",
+                "social",
+                "chat",
+                "alerts",
+                "gameplay",
+                "language",
+                "friend_requests",
+                "private_messages",
+                "party_invites",
+                "global_chat",
+                "party_voice",
+                "voice_hints",
+                "voice",
+                "mention_sound",
+                "chat_filter",
+                "friend_alerts",
+                "match_sound",
+                "sidebar",
+                "particles",
+                "auto_requeue",
+                "region_preference",
+            )
+            .associateWith { name ->
+                MenuSprite("v4_icon_$name", all.size, 18, 18, sourceSize = 64, inkWidth = 17).also {
+                    all += it
+                }
+            }
+
+    /** One-pixel residual strips let the renderer end a tiled fill at an exact popup x edge. */
+    val v4FrameFillEdge = sprite("v4_frame_fill_edge", 1, 9)
+    val v4CardEdge = sprite("v4_card_edge", 1, 9)
+    val v4HeaderEdge = sprite("v4_header_edge", 1, 9)
+    val v4DimEdge = sprite("v4_dim_edge", 1, 9)
 
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {

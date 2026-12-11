@@ -100,7 +100,7 @@ class RegionTabTest {
         val cards = MenuArt.cards.values.maxOf { it.index }
         assertTrue(first.all { it < cards }, "first picks moved: $first")
         assertEquals(listOf(cards + 1, cards + 2), later.sorted())
-        assertEquals(cards + 3, MenuArt.sprites.size)
+        assertEquals(cards + 3, MenuArt.sprites.indexOfFirst { it.name.startsWith("v4_") })
     }
 
     @Test

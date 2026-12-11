@@ -21,14 +21,16 @@ internal object MenuFonts {
     const val TEXT_TOP_OVERHANG = 3
     const val TEXT_BOTTOM_OVERHANG = 1
     const val TITLE_GLYPH_HEIGHT = 16
+    const val TITLE_TOP_OVERHANG = 6
+    const val TITLE_BOTTOM_OVERHANG = 2
     const val SHADOW_OFFSET = 1
 
     val SPACE: Key = Key.key("grounds", "menu/space")
     val ART: Key = Key.key("grounds", "menu/art")
 
     /**
-     * Vanilla's ASCII glyphs at twice the size (a bitmap provider with `height` 16 over the 8 px
-     * cells), for headings. Sits on a line's top and reaches 16 px down.
+     * Vanilla's Latin bitmap glyphs at twice their provider size, for headings. ASCII reaches 16 px
+     * down; accented providers extend within the title overhang bounds above and below.
      */
     val TITLE: Key = Key.key("grounds", "menu/title")
 
@@ -96,7 +98,7 @@ internal object MenuFonts {
             }
             .sum()
 
-    /** Advance of [s] in [TITLE]. ASCII only; anything else throws, like [textWidth]. */
+    /** Advance of [s] in [TITLE]. Latin label range; anything else throws, like [textWidth]. */
     fun titleWidth(s: String): Int =
         s.codePoints()
             .map { cp ->
