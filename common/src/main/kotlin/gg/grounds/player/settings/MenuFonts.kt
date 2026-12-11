@@ -17,6 +17,11 @@ import net.kyori.adventure.key.Key
  */
 internal object MenuFonts {
     const val LINE_HEIGHT = 9
+    // Relative to vanilla ASCII metrics; the supported accented provider is height 12/ascent 10.
+    const val TEXT_TOP_OVERHANG = 3
+    const val TEXT_BOTTOM_OVERHANG = 1
+    const val TITLE_GLYPH_HEIGHT = 16
+    const val SHADOW_OFFSET = 1
 
     val SPACE: Key = Key.key("grounds", "menu/space")
     val ART: Key = Key.key("grounds", "menu/art")

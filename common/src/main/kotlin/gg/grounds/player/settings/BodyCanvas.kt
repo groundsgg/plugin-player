@@ -106,6 +106,9 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
      */
     fun modal(x: Int, y: Int, w: Int, h: Int, content: BodyCanvas.() -> Unit) = apply {
         require(w > 0 && h > 0) { "modal bounds must be positive" }
+        require(y % MenuFonts.LINE_HEIGHT == 0 && h % MenuFonts.LINE_HEIGHT == 0) {
+            "modal vertical bounds must align to ${MenuFonts.LINE_HEIGHT}px hit rows"
+        }
         val layer = BodyCanvas(width, height).apply(content)
         require(layer.modals.isEmpty()) { "nested modal layers are not supported" }
         modals += Modal(x, y, w, h, layer.elements.toList())
@@ -174,9 +177,15 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                             is Element.Label ->
                                 modal.intersects(
                                     element.x,
-                                    element.y,
-                                    element.x + element.width,
-                                    element.y + if (element.title) 16 else 8,
+                                    element.y -
+                                        if (element.title) 0 else MenuFonts.TEXT_TOP_OVERHANG,
+                                    element.x +
+                                        element.width +
+                                        if (element.shadow) MenuFonts.SHADOW_OFFSET else 0,
+                                    element.y +
+                                        (if (element.title) MenuFonts.TITLE_GLYPH_HEIGHT
+                                        else 8 + MenuFonts.TEXT_BOTTOM_OVERHANG) +
+                                        if (element.shadow) MenuFonts.SHADOW_OFFSET else 0,
                                 )
                             is Element.Hit -> false
                         }

@@ -2,6 +2,7 @@ package gg.grounds.player.settings
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import net.kyori.adventure.key.Key
@@ -49,6 +50,68 @@ class SettingsModalRenderingTest {
             ClientSim.lines(canvas.render()).flatten().any { it.click == backgroundAction },
             "Background hit events must never be emitted while a modal is active",
         )
+    }
+
+    @Test
+    fun `mask metrics cover every supported 26 point 3 vanilla bitmap provider`() {
+        val providers =
+            VanillaFonts.providers.filter { provider ->
+                provider.chars.any { row ->
+                    row.codePoints().anyMatch { it in MenuFonts.LABEL_RANGE }
+                }
+            }
+        val topOverhang = providers.maxOf { maxOf(0, it.ascent - 7) }
+        val bottomOverhang = providers.maxOf { maxOf(0, 7 - it.ascent + it.height - 8) }
+
+        assertTrue(MenuFonts.TEXT_TOP_OVERHANG >= topOverhang)
+        assertTrue(MenuFonts.TEXT_BOTTOM_OVERHANG >= bottomOverhang)
+        assertTrue(MenuFonts.TITLE_GLYPH_HEIGHT >= 16)
+    }
+
+    @Test
+    fun `modal masks default text shadows and title shadows at their right edge`() {
+        val canvas = BodyCanvas(240, 54)
+        val normal = "normal"
+        val title = "TITLE"
+        val normalX = 100 - MenuFonts.textWidth(normal)
+        val titleX = 100 - MenuFonts.titleWidth(title)
+        canvas.label(normal, normalX, 9)
+        canvas.label(title, titleX, 18, title = true)
+        canvas.modal(100, 18, 100, 18) { label("Popup", 110, 18) }
+
+        val emitted =
+            ClientSim.lines(canvas.render()).flatten().joinToString("") { it.ch.toString() }
+        assertFalse(normal in emitted, "The one-pixel normal-text shadow must be masked")
+        assertFalse(title in emitted, "The one-pixel title shadow must be masked")
+        assertTrue("Popup" in emitted)
+    }
+
+    @Test
+    fun `modal rejects vertical bounds that cannot represent exact client hit rows`() {
+        val canvas = BodyCanvas(200, 36)
+
+        assertFailsWith<IllegalArgumentException> {
+            canvas.modal(20, 10, 100, 18) { hit(20, 9, 20, 9, Key.key("grounds", "popup")) }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            canvas.modal(20, 9, 100, 10) { hit(20, 9, 20, 9, Key.key("grounds", "popup")) }
+        }
+    }
+
+    @Test
+    fun `popup art and title remain visible above masked background visuals`() {
+        val canvas = BodyCanvas(240, 54)
+        canvas.label("background title", 100, 0, title = true)
+        canvas.modal(90, 9, 120, 27) {
+            label("Popup title", 100, 9, title = true)
+            art(MenuArt.row, 90, 27)
+        }
+
+        val rendered = canvas.render()
+        val glyphs = ClientSim.lines(rendered).flatten().map { it.ch }.toSet()
+        assertFalse('b' in glyphs && 'a' in glyphs && 'c' in glyphs && 'k' in glyphs)
+        assertTrue('P' in glyphs)
+        assertTrue(MenuArt.row.glyph(0) in glyphs)
     }
 
     @Test
