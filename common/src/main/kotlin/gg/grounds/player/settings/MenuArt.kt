@@ -260,9 +260,16 @@ internal object MenuArt {
                 "region_preference",
             )
             .associateWith { name ->
-                MenuSprite("v4_icon_$name", all.size, 18, 18, sourceSize = 64, inkWidth = 17).also {
-                    all += it
-                }
+                // The narrow microphone rounds to 15px of ink; other silhouettes round to 17px.
+                MenuSprite(
+                        "v4_icon_$name",
+                        all.size,
+                        18,
+                        18,
+                        sourceSize = 64,
+                        inkWidth = if (name == "party_voice") 15 else 17,
+                    )
+                    .also { all += it }
             }
 
     /** One-pixel residual strips let the renderer end a tiled fill at an exact popup x edge. */
@@ -283,6 +290,21 @@ internal object MenuArt {
     val v4LanguageWideSelected = sprite("v4_language_wide_selected", 144, 18)
 
     val v4LanguageChevron = sprite("v4_language_chevron", 7, 7)
+
+    // Compact surfaces append glyphs; all pre-V4 registrations and artwork remain frozen.
+    val v4CompactFrameFill = sprite("v4_compact_frame_fill", 9, 36)
+    val v4CompactFrameFillEdge = sprite("v4_compact_frame_fill_edge", 1, 36)
+    val v4CompactCard = sprite("v4_compact_card", 9, 36)
+    val v4CompactCardLong = sprite("v4_compact_card_long", 9, 45)
+    val v4CompactCardLongEdge = sprite("v4_compact_card_long_edge", 1, 45)
+    val v4CompactCardEdge = sprite("v4_compact_card_edge", 1, 36)
+    val v4CompactFrameTop = sprite("v4_compact_frame_top", 9, 9)
+    val v4CompactFrameBottom = sprite("v4_compact_frame_bottom", 9, 9)
+    val v4CompactFrameLeft = sprite("v4_compact_frame_left", 3, 9)
+    val v4CompactFrameRight = sprite("v4_compact_frame_right", 3, 9)
+    val v4CompactTab = sprite("v4_compact_tab", 36, 27)
+    val v4CompactTabSelected = sprite("v4_compact_tab_selected", 36, 27)
+    val v4CompactLanguage = sprite("v4_compact_language", 126, 18)
 
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {

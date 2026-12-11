@@ -21,11 +21,11 @@ internal data class MenuMetrics(
 /** Shared logical dimensions for every Settings page. */
 internal object SettingsLayout {
     private const val CARD_X = 13
-    private const val BASE_CARD_HEIGHT = 54
+    private const val BASE_CARD_HEIGHT = 27
     private const val CARD_GAP = 9
-    private const val CONTENT_TOP = 117
+    private const val CONTENT_TOP = 99
     private const val CANVAS_WIDTH = 356
-    private const val TEXT_COLUMN_WIDTH = 160
+    private const val TEXT_COLUMN_WIDTH = 192
 
     /**
      * Computes text wrapping locally from the shipped menu font metrics; the result can be cached.
@@ -35,11 +35,11 @@ internal object SettingsLayout {
         val lines =
             texts.values.maxOfOrNull { text ->
                 cards.maxOf { card ->
-                    wrappedLines(text(card.title)) + wrappedLines(text(card.hint))
+                    wrappedLines(text(card.title), textWidth(card), true) +
+                        wrappedLines(text(SettingsPresentation.compactHint(card)), textWidth(card))
                 }
             } ?: 2
-        val height =
-            maxOf(BASE_CARD_HEIGHT, 27 + (lines - 2).coerceAtLeast(0) * MenuFonts.LINE_HEIGHT)
+        val height = maxOf(BASE_CARD_HEIGHT, 9 + lines * MenuFonts.LINE_HEIGHT)
         return MenuMetrics(WorldMap.WIDTH, roundToGrid(height), CARD_GAP, CONTENT_TOP, CANVAS_WIDTH)
     }
 
@@ -57,11 +57,11 @@ internal object SettingsLayout {
         val card = cardBounds(index, metrics)
         return SettingsCardColumns(
             icon = UiRect(card.x + 9, card.y + (card.height - 18) / 2, 18, 18),
-            text = UiRect(card.x + 36, card.y, 160, card.height),
-            value = UiRect(card.x + 205, card.y, 79, card.height),
+            text = UiRect(card.x + 36, card.y, TEXT_COLUMN_WIDTH, card.height),
+            value = UiRect(card.x + 271, card.y, 50, card.height),
             control =
                 UiRect(
-                    card.x + metrics.cardWidth - 37,
+                    card.x + metrics.cardWidth - 93,
                     snapToGrid(card.y + (card.height - 27) / 2),
                     28,
                     27,
@@ -77,24 +77,29 @@ internal object SettingsLayout {
             9
     }
 
-    private fun wrappedLines(value: String): Int {
+    internal fun textWidth(card: SettingsCard): Int =
+        if (card is SettingsCard.LanguageChoice || card.title == SettingsMessage.SETTINGS_REGION)
+            159
+        else TEXT_COLUMN_WIDTH
+
+    private fun wrappedLines(value: String, widthLimit: Int, bold: Boolean = false): Int {
         if (value.isBlank()) return 1
         var lineWidth = 0
         var lines = 1
         for (word in value.split(Regex("\\s+"))) {
-            val width = safeTextWidth(word)
-            if (lineWidth > 0 && lineWidth + 4 + width > TEXT_COLUMN_WIDTH) {
+            val width = safeTextWidth(word, bold)
+            if (lineWidth > 0 && lineWidth + (if (bold) 5 else 4) + width > widthLimit) {
                 lines++
                 lineWidth = width
             } else {
-                lineWidth += (if (lineWidth == 0) 0 else 4) + width
+                lineWidth += (if (lineWidth == 0) 0 else if (bold) 5 else 4) + width
             }
         }
         return lines
     }
 
-    private fun safeTextWidth(value: String): Int =
-        runCatching { MenuFonts.textWidth(value) }
+    private fun safeTextWidth(value: String, bold: Boolean): Int =
+        runCatching { MenuFonts.textWidth(value, bold) }
             .getOrElse { value.codePointCount(0, value.length) * 8 }
 
     private fun snapToGrid(value: Int): Int = ((value + 4) / 9) * 9

@@ -128,6 +128,13 @@ internal object SettingsPresentation {
             SettingsMenu.Tab.GAMEPLAY -> gameplay
         }
 
+    fun compactHint(card: SettingsCard): SettingsMessage =
+        when (card) {
+            is SettingsCard.VoiceStatus -> SettingsMessage.SETTINGS_VOICE_COMPACT_HINT
+            is SettingsCard.Preview -> SettingsMessage.SETTINGS_PREVIEW_COMPACT_HINT
+            else -> card.hint
+        }
+
     data class DisplayValue(val value: String, val tooltip: String?)
 
     fun voiceStatus(group: String?): DisplayValue {

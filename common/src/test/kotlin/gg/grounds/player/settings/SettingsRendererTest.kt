@@ -34,17 +34,23 @@ class SettingsRendererTest {
             val canvas = SettingsRenderer.render(state, SettingsUiState(tab), metrics, text)
             assertEquals(356, canvas.width)
             val labels = canvas.elements.filterIsInstance<Element.Label>()
-            assertTrue(labels.any { it.text == text(SettingsMessage.SETTINGS_TITLE) && it.title })
+            assertTrue(
+                labels.any {
+                    it.text == text(SettingsMessage.SETTINGS_TITLE) && it.bold && !it.title
+                }
+            )
             assertFalse(labels.any { it.text == "?" })
             val art = canvas.elements.filterIsInstance<Element.Art>()
             val heading =
-                labels.single { it.text == text(SettingsMessage.SETTINGS_TITLE) && it.title }
+                labels.single {
+                    it.text == text(SettingsMessage.SETTINGS_TITLE) && it.bold && !it.title
+                }
             assertEquals((canvas.width - heading.width) / 2, heading.x)
             assertTrue(
                 art.single { it.sprite == MenuArt.v4Close }.x >= heading.x + heading.width + 9
             )
-            assertEquals(6, art.count { it.y == 49 && it.sprite in MenuArt.v4Icons.values })
-            assertEquals(tab == SettingsMenu.Tab.REGION, art.any { it.sprite == MenuArt.iconHand })
+            assertEquals(6, art.count { it.y == 40 && it.sprite in MenuArt.v4Icons.values })
+            assertFalse(art.any { it.sprite == MenuArt.iconHand })
             assertFalse(art.any { it.sprite == MenuArt.divider })
             for (switch in
                 art.filter { it.sprite == MenuArt.toggleOn || it.sprite == MenuArt.toggleOff }) {
@@ -59,13 +65,13 @@ class SettingsRendererTest {
                 )
             }
             for (other in SettingsMenu.Tab.entries) {
-                assertTrue(labels.any { it.text == text(other.label) })
+                assertTrue(labels.any { it.text == text(other.label) && it.y == 66 && it.bold })
                 assertTrue(
                     canvas.elements.filterIsInstance<Element.Hit>().any { it.action == other.key }
                 )
             }
             assertEquals(330, metrics.cardWidth)
-            assertEquals(54, metrics.cardHeight)
+            assertEquals(36, metrics.cardHeight)
             assertTrue(
                 canvas.elements
                     .filterIsInstance<Element.Hit>()
@@ -147,6 +153,8 @@ class SettingsRendererTest {
                     it.sprite.name.startsWith("v4_frame_") ||
                         it.sprite.name.startsWith("v4_header") ||
                         it.sprite.name.startsWith("v4_card") ||
+                        it.sprite.name.startsWith("v4_compact_card") ||
+                        it.sprite.name.startsWith("v4_compact_frame") ||
                         it.sprite.name.startsWith("v4_map_backdrop")
                 }
             for (foreground in art - fills.toSet()) {
@@ -224,9 +232,11 @@ class SettingsRendererTest {
             canvas.elements.filterIsInstance<Element.Art>().filter {
                 it.sprite.name.startsWith("v4_frame_fill") ||
                     it.sprite.name.startsWith("v4_card") ||
+                    it.sprite.name.startsWith("v4_compact_card") ||
+                    it.sprite.name.startsWith("v4_compact_frame") ||
                     it.sprite.name.startsWith("v4_map_backdrop")
             }
-        for (y in 108 until canvas.lineCount * 9) for (x in 3 until canvas.width - 4) {
+        for (y in 99 until canvas.lineCount * 9) for (x in 3 until canvas.width - 4) {
             val inside =
                 x >= popup.x &&
                     x < popup.x + popup.width &&

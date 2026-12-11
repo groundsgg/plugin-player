@@ -55,15 +55,17 @@ internal object RegionTab {
         text: (SettingsMessage) -> String,
         mapY: Int = MAP_Y,
         showStatus: Boolean = true,
+        mapHint: String = text(SettingsMessage.REGION_MENU_HINT),
+        showPointer: Boolean = true,
+        hintY: Int = mapY - 18,
     ) {
         val picked = Continent.of(region)
         val right = x + MenuArt.ROW_W
 
-        // beside the heading, right-aligned: a pointing hand and what to do
-        val hint = text(SettingsMessage.REGION_MENU_HINT)
-        val hintX = right - MenuFonts.textWidth(hint)
-        c.art(MenuArt.iconHand, hintX - 12, mapY - 18)
-        c.label(hint, hintX, mapY - 18, DARK, shadow = false)
+        // One map-specific instruction; settings replaces it during local Manual selection.
+        val hintX = right - MenuFonts.textWidth(mapHint)
+        if (showPointer) c.art(MenuArt.iconHand, hintX - 12, hintY)
+        c.label(mapHint, hintX, hintY, DARK, shadow = false)
 
         // Sea, land, datacentres, then the name tags: a later line paints over an earlier one,
         // and within a line art goes in the order it was added.

@@ -24,6 +24,7 @@ internal object MenuFonts {
     const val TITLE_TOP_OVERHANG = 6
     const val TITLE_BOTTOM_OVERHANG = 2
     const val SHADOW_OFFSET = 1
+    const val BOLD_OFFSET = 1
 
     val SPACE: Key = Key.key("grounds", "menu/space")
     val ART: Key = Key.key("grounds", "menu/art")
@@ -88,24 +89,29 @@ internal object MenuFonts {
      * outside the table: it would render as a missing-glyph box and silently break the width of the
      * whole line.
      */
-    fun textWidth(s: String): Int =
+    fun textWidth(s: String, bold: Boolean = false): Int =
         s.codePoints()
             .map { cp ->
-                advances[cp]
-                    ?: throw IllegalArgumentException(
-                        "no menu glyph for U+%04X in \"%s\"".format(cp, s)
-                    )
+                val advance =
+                    advances[cp]
+                        ?: throw IllegalArgumentException(
+                            "no menu glyph for U+%04X in %s".format(cp, s)
+                        )
+                // GlyphInfo.getAdvance(boolean) adds the default 1px bold offset, including spaces.
+                advance + if (bold) BOLD_OFFSET else 0
             }
             .sum()
 
     /** Advance of [s] in [TITLE]. Latin label range; anything else throws, like [textWidth]. */
-    fun titleWidth(s: String): Int =
+    fun titleWidth(s: String, bold: Boolean = false): Int =
         s.codePoints()
             .map { cp ->
-                titleAdvances[cp]
-                    ?: throw IllegalArgumentException(
-                        "no title glyph for U+%04X in \"%s\"".format(cp, s)
-                    )
+                val advance =
+                    titleAdvances[cp]
+                        ?: throw IllegalArgumentException(
+                            "no title glyph for U+%04X in %s".format(cp, s)
+                        )
+                advance + if (bold) BOLD_OFFSET else 0
             }
             .sum()
 }

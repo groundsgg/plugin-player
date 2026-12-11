@@ -6,6 +6,7 @@ import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.format.TextDecoration
 
 /**
  * Lays a body out and resolves clicks and hovers the way the 26.3 client does.
@@ -54,6 +55,14 @@ internal object ClientSim {
 
     internal fun titleBounds(ch: Char): Pair<Int, Int> = titleGlyphBounds.getValue(ch.code)
 
+    /** First matching provider bounds, including the accented 12px provider's -3/+1 overhang. */
+    internal fun textBounds(ch: Char): Pair<Int, Int> {
+        if (ch == ' ') return 0 to 9
+        val provider = VanillaFonts.providers.first { it.chars.any { row -> ch in row } }
+        val top = 7 - provider.ascent
+        return top to top + provider.height
+    }
+
     private data class Area(
         val left: Int,
         val top: Int,
@@ -94,8 +103,16 @@ internal object ClientSim {
                         when (c.font()) {
                             MenuFonts.SPACE -> spaceAdvance.getValue(ch)
                             MenuFonts.ART -> spriteByGlyph.getValue(ch).first.advance
-                            MenuFonts.TITLE -> MenuFonts.titleWidth(ch.toString())
-                            else -> MenuFonts.textWidth(ch.toString())
+                            MenuFonts.TITLE ->
+                                MenuFonts.titleWidth(
+                                    ch.toString(),
+                                    c.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE,
+                                )
+                            else ->
+                                MenuFonts.textWidth(
+                                    ch.toString(),
+                                    c.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE,
+                                )
                         }
                     lines.last() += Glyph(adv, c.font(), ch, click, hover)
                 }
@@ -144,9 +161,9 @@ internal object ClientSim {
                             val dy = g.font?.value()?.substringAfterLast('_')?.toIntOrNull() ?: 0
                             Area(
                                 x,
-                                top + dy,
+                                top + dy + textBounds(g.ch).first,
                                 x + g.advance,
-                                top + dy + 8,
+                                top + dy + textBounds(g.ch).second,
                                 g.ch != ' ',
                                 g.click,
                                 g.hover,
@@ -241,7 +258,7 @@ internal object ClientSim {
             val inkBottom =
                 label.y +
                     if (label.title) MenuFonts.TITLE_GLYPH_HEIGHT + MenuFonts.TITLE_BOTTOM_OVERHANG
-                    else 8
+                    else 8 + MenuFonts.TEXT_BOTTOM_OVERHANG
             val right = label.x + label.width
             for (art in arts) {
                 val covers =

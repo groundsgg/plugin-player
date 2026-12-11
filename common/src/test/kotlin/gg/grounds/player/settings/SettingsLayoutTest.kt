@@ -10,7 +10,7 @@ class SettingsLayoutTest {
         val metrics = SettingsLayout.measure(emptyMap())
         for (count in listOf(1, 2, 3, 6)) {
             assertEquals(
-                117 + count * metrics.cardHeight + (count - 1) * metrics.cardGap + 9,
+                99 + count * metrics.cardHeight + (count - 1) * metrics.cardGap + 9,
                 SettingsLayout.height(count, metrics),
             )
             val bounds = (0 until count).map { SettingsLayout.cardBounds(it, metrics) }
@@ -20,14 +20,14 @@ class SettingsLayoutTest {
             assertTrue(columns.all { it.control.height == 27 })
             val firstColumns = columns.first()
             assertTrue(firstColumns.icon.x + firstColumns.icon.width < firstColumns.text.x)
-            assertTrue(firstColumns.text.x + firstColumns.text.width < firstColumns.value.x)
-            assertTrue(firstColumns.value.x + firstColumns.value.width < firstColumns.control.x)
+            assertTrue(firstColumns.text.x + firstColumns.text.width < firstColumns.control.x)
+            assertTrue(firstColumns.control.x + firstColumns.control.width < firstColumns.value.x)
             assertEquals(
                 bounds.first().height + (count - 1) * (metrics.cardHeight + metrics.cardGap),
                 bounds.last().y - bounds.first().y + bounds.last().height,
             )
         }
-        assertEquals(54, metrics.cardHeight)
+        assertEquals(27, metrics.cardHeight)
     }
 
     @Test

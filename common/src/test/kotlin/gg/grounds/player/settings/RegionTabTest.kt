@@ -60,8 +60,16 @@ class RegionTabTest {
                     text,
                 )
             val labels = choosing.elements.filterIsInstance<Element.Label>()
-            assertTrue(labels.any { it.y == 117 }, "Missing local continent prompt")
-            assertTrue(labels.filter { it.y == 117 }.all { it.x + it.width <= 343 })
+            assertEquals(
+                text(SettingsMessage.REGION_CHOOSE_CONTINENT),
+                labels
+                    .single {
+                        it.y == 81 && it.text == text(SettingsMessage.REGION_CHOOSE_CONTINENT)
+                    }
+                    .text,
+                "Manual selection must replace the map instruction in the same row",
+            )
+            assertTrue(labels.filter { it.y == 81 }.all { it.x + it.width <= 343 })
             val hits = choosing.elements.filterIsInstance<Element.Hit>()
             assertTrue(hits.any { it.action == RegionTab.AUTOMATIC })
             assertEquals(
@@ -172,11 +180,11 @@ class RegionTabTest {
         val rowX = SettingsMenu.X + 220
         assertEquals(
             RegionTab.AUTOMATIC,
-            ClientSim.clickAt(picked, rowX, SettingsRenderer.REGION_CARD_TOP + 35),
+            ClientSim.clickAt(picked, rowX, SettingsRenderer.REGION_CARD_TOP + 17),
             "automatic row clicks while a region is set",
         )
         assertNull(
-            ClientSim.clickAt(canvas, rowX, SettingsRenderer.REGION_CARD_TOP + 35),
+            ClientSim.clickAt(canvas, rowX, SettingsRenderer.REGION_CARD_TOP + 17),
             "and not while it is already automatic",
         )
     }
@@ -207,12 +215,12 @@ class RegionTabTest {
         for (c in variants) {
             val labels = c.elements.filterIsInstance<Element.Label>()
             val modes =
-                labels.filter { it.y == SettingsRenderer.REGION_CARD_TOP + 28 }.sortedBy { it.x }
+                labels.filter { it.y == SettingsRenderer.REGION_CARD_TOP + 11 }.sortedBy { it.x }
             assertEquals(2, modes.size)
             modes.forEachIndexed { index, label ->
                 assertTrue(label.x >= SettingsMenu.X + 204 + index * 63)
                 assertTrue(label.x + label.width <= SettingsMenu.X + 204 + (index + 1) * 63)
-                assertTrue(label.y + 8 <= SettingsRenderer.REGION_CARD_TOP + 37)
+                assertTrue(label.y + 8 <= SettingsRenderer.REGION_CARD_TOP + 22)
             }
             assertTrue(modes[0].x + modes[0].width <= modes[1].x)
             assertTrue(modes[1].x + modes[1].width <= SettingsMenu.X + WorldMap.WIDTH)
@@ -226,14 +234,20 @@ class RegionTabTest {
     }
 
     @Test
-    fun `the region hint occupies its own row below the heading`() {
+    fun `the region hint shares the compact heading row without overlap`() {
         for ((language, text) in texts) {
             val c = layout(null, text = text)
             val hint =
                 c.elements.filterIsInstance<Element.Label>().single {
                     it.text == text(SettingsMessage.REGION_MENU_HINT)
                 }
-            assertEquals(SettingsRenderer.MAP_TOP - 18, hint.y, language)
+            assertEquals(81, hint.y, language)
+            val heading =
+                c.elements.filterIsInstance<Element.Label>().single {
+                    it.text == text(SettingsMessage.REGION_MENU_TITLE)
+                }
+            assertEquals(heading.y, hint.y)
+            assertTrue(heading.x + heading.width + 9 <= hint.x)
             assertTrue(hint.x >= SettingsMenu.X + 12)
             assertTrue(hint.x + hint.width <= SettingsMenu.X + WorldMap.WIDTH)
         }

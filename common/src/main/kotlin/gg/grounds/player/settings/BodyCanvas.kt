@@ -9,6 +9,7 @@ import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.TextDecoration
 
 /** Something placed on the canvas, in panel pixels (origin top-left). */
 internal sealed interface Element {
@@ -29,9 +30,10 @@ internal sealed interface Element {
         val shadow: Boolean = true,
         /** Drawn twice the size in [MenuFonts.TITLE]; only on a line's top (y a multiple of 9). */
         val title: Boolean = false,
+        val bold: Boolean = false,
     ) : Element {
         val width: Int
-            get() = if (title) MenuFonts.titleWidth(text) else MenuFonts.textWidth(text)
+            get() = if (title) MenuFonts.titleWidth(text, bold) else MenuFonts.textWidth(text, bold)
     }
 
     /**
@@ -140,7 +142,8 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         color: TextColor = NamedTextColor.WHITE,
         shadow: Boolean = true,
         title: Boolean = false,
-    ) = apply { elements += Element.Label(text, x, y, color, shadow, title) }
+        bold: Boolean = false,
+    ) = apply { elements += Element.Label(text, x, y, color, shadow, title, bold) }
 
     fun hit(x: Int, y: Int, w: Int, h: Int, action: Key?, hover: Component? = null) = apply {
         elements += Element.Hit(x, y, w, h, action, hover)
@@ -259,7 +262,11 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                         "a title sits on a line's top, not ${dy}px into it"
                     }
                     val font = if (e.title) MenuFonts.TITLE else MenuFonts.text(dy)
-                    val label = Component.text(e.text).font(font).color(e.color)
+                    val label =
+                        Component.text(e.text)
+                            .font(font)
+                            .color(e.color)
+                            .decoration(TextDecoration.BOLD, e.bold)
                     out += if (e.shadow) label else label.shadowColor(ShadowColor.none())
                     cursor = e.x + e.width
                 }

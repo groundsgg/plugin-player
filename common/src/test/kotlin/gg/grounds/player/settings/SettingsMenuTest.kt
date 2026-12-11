@@ -328,14 +328,10 @@ class SettingsMenuTest {
         for (text in texts.values) {
             val opening = SettingsMenu.openingLayout(SettingsMenu.Tab.GENERAL, text)
             val ready = SettingsMenu.layout(SettingsMenu.State(0, null, true, true), text)
-            for (tab in SettingsMenu.Tab.entries) {
-                val caption = text(tab.label)
-                val first =
-                    opening.elements.filterIsInstance<Element.Label>().first { it.text == caption }
-                val loaded =
-                    ready.elements.filterIsInstance<Element.Label>().first { it.text == caption }
-                assertEquals(loaded.color, first.color, caption)
-            }
+            assertEquals(
+                ready.elements.filterIsInstance<Element.Label>().filter { it.y == 66 },
+                opening.elements.filterIsInstance<Element.Label>().filter { it.y == 66 },
+            )
         }
     }
 

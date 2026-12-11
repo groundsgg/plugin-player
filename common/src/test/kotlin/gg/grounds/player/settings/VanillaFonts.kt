@@ -35,6 +35,14 @@ internal object VanillaFonts {
     val providers: List<Provider>
         get() = loaded.first
 
+    /**
+     * Pinned bitmap texture, shared by native preview fixtures without bypassing jar verification.
+     */
+    fun texture(provider: Provider): BufferedImage {
+        loaded
+        return images.getValue(provider.file)
+    }
+
     /** Advance of [codepoint] in vanilla's default font, or null if no bitmap provider has it. */
     fun advance(codepoint: Int): Int? =
         when (codepoint) {

@@ -16,13 +16,13 @@ class RegionSelectionFlowTest {
     fun `manual prompts locally and automatic cancels without saving a fake default`() {
         SettingsFlowFixture(temporary).use { f ->
             val initial = f.open(SettingsMenu.Tab.REGION)
-            val stale = f.token(initial, 300, 305)
-            val choosing = f.click(initial, 300, 305)
+            val stale = f.token(initial, 300, SettingsRenderer.REGION_CARD_TOP + 18)
+            val choosing = f.click(initial, 300, SettingsRenderer.REGION_CARD_TOP + 18)
             assertTrue(plain.serialize(choosing.body).contains("Choose your continent on the map"))
             assertTrue(plain.serialize(choosing.body).contains("Automatic"))
             f.menu.onClick(f.current, stale)
             assertTrue(f.shown.isEmpty())
-            val canceled = f.click(choosing, 230, 305)
+            val canceled = f.click(choosing, 230, SettingsRenderer.REGION_CARD_TOP + 18)
             assertFalse(plain.serialize(canceled.body).contains("Choose your continent on the map"))
             assertEquals(2, f.requests.size)
             assertTrue(f.writes.isEmpty())
@@ -43,13 +43,13 @@ class RegionSelectionFlowTest {
             )
         for ((code, point) in points) SettingsFlowFixture(temporary).use { f ->
             val initial = f.open(SettingsMenu.Tab.REGION)
-            val choosing = f.click(initial, 300, 305)
+            val choosing = f.click(initial, 300, SettingsRenderer.REGION_CARD_TOP + 18)
             val selected = f.pick(choosing, point.first, point.second)
             assertFalse(plain.serialize(selected.body).contains("Choose your continent on the map"))
             val write = f.nextWrite()
             assertEquals("region", write.first)
             assertEquals(code, JsonParser.parseString(write.second).asJsonObject["region"].asString)
-            f.click(selected, 230, 305)
+            f.click(selected, 230, SettingsRenderer.REGION_CARD_TOP + 18)
             val auto = f.nextWrite()
             assertTrue(JsonParser.parseString(auto.second).asJsonObject["region"].isJsonNull)
             assertEquals(4, f.requests.size)
@@ -63,7 +63,7 @@ class RegionSelectionFlowTest {
             val initial = f.open(SettingsMenu.Tab.REGION)
             val selected = f.pick(initial, 48.0, 10.0)
             f.entered.get(5, TimeUnit.SECONDS)
-            val automatic = f.click(selected, 230, 305)
+            val automatic = f.click(selected, 230, SettingsRenderer.REGION_CARD_TOP + 18)
             assertEquals(1, f.writes.size)
             f.menu.onClick(f.current, automatic.close)
             assertEquals(f.current, f.closed.poll(5, TimeUnit.SECONDS))
@@ -86,7 +86,8 @@ class RegionSelectionFlowTest {
     @Test
     fun `closing a manual prompt abandons local selection and reconnect rejects old region tokens`() {
         SettingsFlowFixture(temporary).use { f ->
-            val choosing = f.click(f.open(SettingsMenu.Tab.REGION), 300, 305)
+            val choosing =
+                f.click(f.open(SettingsMenu.Tab.REGION), 300, SettingsRenderer.REGION_CARD_TOP + 18)
             val oldPick =
                 WorldMap.project(48.0, 10.0).let { (x, y) ->
                     f.token(choosing, 13 + x, SettingsRenderer.MAP_TOP + y)
@@ -137,7 +138,8 @@ class RegionSelectionFlowTest {
     @Test
     fun `leaving the region tab abandons the local prompt without fetching or writing`() {
         SettingsFlowFixture(temporary).use { f ->
-            val choosing = f.click(f.open(SettingsMenu.Tab.REGION), 300, 305)
+            val choosing =
+                f.click(f.open(SettingsMenu.Tab.REGION), 300, SettingsRenderer.REGION_CARD_TOP + 18)
             val general = f.click(choosing, "General")
             val regionTab = f.click(general, "Region")
             assertFalse(

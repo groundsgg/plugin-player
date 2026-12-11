@@ -20,8 +20,8 @@ internal object SettingsRenderer {
 
     val LANGUAGE_POPUP = UiRect(88, 108, 180, 153)
     val MANUAL_REGION: Key = Key.key(ClickTokens.NAMESPACE, "menu/region/manual")
-    const val MAP_TOP = 135
-    const val REGION_CARD_TOP = 270
+    const val MAP_TOP = 108
+    const val REGION_CARD_TOP = 243
     private val ink = TextColor.color(0x282828)
     private val muted = TextColor.color(0x505050)
     val metrics: MenuMetrics by lazy {
@@ -63,7 +63,6 @@ internal object SettingsRenderer {
             )
         val c = BodyCanvas(metrics.canvasWidth, height)
         val frameWidth = c.width - 1
-        // Double-height titles need uninterrupted opaque strips on their anchor line.
         surface(
             c,
             UiRect(0, 0, frameWidth, 27),
@@ -74,50 +73,54 @@ internal object SettingsRenderer {
             popup,
         )
         c.fill(UiRect(0, 27, frameWidth, 9), MenuArt.v4Header, MenuArt.v4HeaderEdge, popup)
-        c.fill(UiRect(0, 36, frameWidth, 9), MenuArt.v4FrameFill, MenuArt.v4FrameFillEdge, popup)
         surface(
             c,
-            UiRect(0, 45, frameWidth, 27),
+            UiRect(0, 36, frameWidth, 27),
             MenuArt.v4FrameFillTall,
             MenuArt.v4FrameFillTallEdge,
             MenuArt.v4FrameFill,
             MenuArt.v4FrameFillEdge,
             popup,
         )
-        c.fill(UiRect(0, 72, frameWidth, 9), MenuArt.v4FrameFill, MenuArt.v4FrameFillEdge, popup)
         surface(
             c,
-            UiRect(0, 81, frameWidth, 27),
-            MenuArt.v4FrameFillTall,
-            MenuArt.v4FrameFillTallEdge,
+            UiRect(0, 63, frameWidth, 36),
+            MenuArt.v4CompactFrameFill,
+            MenuArt.v4CompactFrameFillEdge,
             MenuArt.v4FrameFill,
             MenuArt.v4FrameFillEdge,
             popup,
         )
+        c.fill(UiRect(0, 99, frameWidth, 9), MenuArt.v4FrameFill, MenuArt.v4FrameFillEdge, popup)
         val occupied =
             cards.indices.map { SettingsLayout.cardBounds(it, pageMetrics) }.toMutableList()
-        if (ui.tab == SettingsMenu.Tab.REGION) occupied += UiRect(12, 126, 332, 144)
+        if (ui.tab == SettingsMenu.Tab.REGION) occupied += UiRect(12, 99, 332, 144)
         popup?.let { occupied += it }
-        fillOutside(c, UiRect(0, 108, frameWidth, height - 108), occupied)
-        c.fill(UiRect(0, 0, frameWidth, 9), MenuArt.v4FrameTop, MenuArt.v4FrameFillEdge, popup)
+        fillOutside(c, UiRect(0, 99, frameWidth, height - 99), occupied)
+        c.fill(
+            UiRect(0, 0, frameWidth, 9),
+            MenuArt.v4CompactFrameTop,
+            MenuArt.v4FrameFillEdge,
+            popup,
+        )
         c.fill(
             UiRect(0, height - 9, frameWidth, 9),
-            MenuArt.v4FrameBottom,
+            MenuArt.v4CompactFrameBottom,
             MenuArt.v4FrameFillEdge,
             popup,
         )
         for (y in 0 until height step 9) {
-            c.art(MenuArt.v4FrameLeft, 0, y)
-            c.art(MenuArt.v4FrameRight, c.width - 4, y)
+            c.art(MenuArt.v4CompactFrameLeft, 0, y)
+            c.art(MenuArt.v4CompactFrameRight, c.width - 4, y)
         }
         val title = text(SettingsMessage.SETTINGS_TITLE)
         c.label(
             title,
-            (c.width - MenuFonts.titleWidth(title)) / 2,
-            9,
+            (c.width - MenuFonts.textWidth(title, true)) / 2,
+            13,
             NamedTextColor.WHITE,
             shadow = false,
-            title = true,
+            bold = true,
         )
         c.art(MenuArt.v4Close, c.width - 31, 9)
         c.hit(c.width - 31, 9, 18, 18, Key.key(ClickTokens.NAMESPACE, "menu/close"))
@@ -128,24 +131,21 @@ internal object SettingsRenderer {
                 else ui.tab.label
             ),
             13,
-            90,
+            81,
             ink,
             shadow = false,
-            title = true,
+            bold = true,
         )
         if (ui.tab == SettingsMenu.Tab.REGION) {
             surface(
                 c,
-                UiRect(12, 126, 332, 144),
+                UiRect(12, 99, 332, 144),
                 MenuArt.v4MapBackdrop,
                 MenuArt.v4MapBackdropEdge,
                 MenuArt.v4FrameFill,
                 MenuArt.v4FrameFillEdge,
                 popup,
             )
-            if (ui.choosingManualRegion) {
-                c.label(text(SettingsMessage.REGION_CHOOSE_CONTINENT), 13, 117, ink, shadow = false)
-            }
             RegionTab.draw(
                 c,
                 13,
@@ -154,20 +154,41 @@ internal object SettingsRenderer {
                 text,
                 mapY = MAP_TOP,
                 showStatus = false,
+                mapHint =
+                    text(
+                        if (ui.choosingManualRegion) SettingsMessage.REGION_CHOOSE_CONTINENT
+                        else SettingsMessage.REGION_MENU_HINT
+                    ),
+                showPointer = false,
+                hintY = 81,
             )
         }
         cards.forEachIndexed { index, card ->
             val bounds = SettingsLayout.cardBounds(index, pageMetrics)
             val columns = SettingsLayout.columns(index, pageMetrics)
-            cardBackground(c, bounds, card, ui.tab == SettingsMenu.Tab.REGION, popup)
+            cardBackground(c, bounds, popup)
             c.art(MenuArt.v4Icons.getValue(icon(card.title)), columns.icon.x, columns.icon.y)
-            val titleLines = wrap(text(card.title), columns.text.width)
-            val hintLines = wrap(text(card.hint), columns.text.width)
-            val first =
-                bounds.y +
-                    ((bounds.height - (titleLines.size + hintLines.size) * 9) / 18).coerceAtLeast(
-                        0
-                    ) * 9
+            val regionValue =
+                if (ui.tab == SettingsMenu.Tab.REGION)
+                    SettingsPresentation.displayValue(
+                            SettingsMenu.regionName(state.region.value, text)
+                        )
+                        .value
+                else null
+            val title = text(card.title) + (regionValue?.let { ": $it" } ?: "")
+            val textWidth = SettingsLayout.textWidth(card)
+            val titleLines = wrap(title, textWidth, bold = true)
+            val hintLines = wrap(text(SettingsPresentation.compactHint(card)), textWidth)
+            if (card is SettingsCard.VoiceStatus || card is SettingsCard.Preview)
+                c.hit(
+                    columns.text.x,
+                    bounds.y,
+                    textWidth,
+                    bounds.height,
+                    null,
+                    Component.text(text(card.hint)),
+                )
+            val first = bounds.y + (bounds.height - (titleLines.size + hintLines.size) * 9) / 2 + 1
             (titleLines + hintLines).forEachIndexed { line, value ->
                 c.label(
                     value,
@@ -175,6 +196,7 @@ internal object SettingsRenderer {
                     first + line * 9,
                     if (line < titleLines.size) ink else muted,
                     shadow = false,
+                    bold = line < titleLines.size,
                 )
             }
             if (ui.tab == SettingsMenu.Tab.REGION) region(c, state, ui, bounds, text)
@@ -186,18 +208,15 @@ internal object SettingsRenderer {
                                 if (it.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
                                 else it.name
                             }
-                        val choiceY = bounds.y + controlBand(bounds.height) + 9
-                        c.art(MenuArt.v4LanguageOption, bounds.x + 204, choiceY)
-                        val lines = wrap(name, 109)
-                        lines.forEachIndexed { line, value ->
-                            c.label(
-                                value,
-                                bounds.x + 209,
-                                choiceY + line * 9,
-                                NamedTextColor.WHITE,
-                                shadow = false,
-                            )
-                        }
+                        val choiceY = bounds.y + 9
+                        c.art(MenuArt.v4CompactLanguage, bounds.x + 204, choiceY)
+                        c.label(
+                            name,
+                            bounds.x + 204 + (113 - MenuFonts.textWidth(name)) / 2,
+                            choiceY + 5,
+                            NamedTextColor.WHITE,
+                            shadow = false,
+                        )
                         c.art(MenuArt.v4LanguageChevron, bounds.x + 320, choiceY + 5)
                         c.hit(
                             bounds.x + 204,
@@ -215,7 +234,18 @@ internal object SettingsRenderer {
                                 SettingsMessage.SETTINGS_VOICE_HINTS -> state.voiceHints.value
                                 else -> state.flags.getValue(requireNotNull(card.flag)).value
                             }
-                        val control = columns.control
+                        val labelWidth =
+                            MenuFonts.textWidth(
+                                text(
+                                    if (on) SettingsMessage.SETTINGS_ON_LABEL
+                                    else SettingsMessage.SETTINGS_OFF_LABEL
+                                ),
+                                true,
+                            )
+                        val control =
+                            columns.control.copy(
+                                x = bounds.x + bounds.width - 9 - labelWidth - 6 - 28
+                            )
                         c.art(
                             if (on) MenuArt.toggleOn else MenuArt.toggleOff,
                             control.x,
@@ -226,7 +256,14 @@ internal object SettingsRenderer {
                                 if (on) SettingsMessage.SETTINGS_ON_LABEL
                                 else SettingsMessage.SETTINGS_OFF_LABEL
                             )
-                        c.label(value, columns.value.x, bounds.y + 18, ink, shadow = false)
+                        c.label(
+                            value,
+                            control.x + 34,
+                            bounds.y + (bounds.height - 8) / 2,
+                            ink,
+                            shadow = false,
+                            bold = true,
+                        )
                         c.hit(
                             control.x,
                             control.y,
@@ -254,20 +291,28 @@ internal object SettingsRenderer {
                                 text(SettingsMessage.SETTINGS_PREVIEW_LABEL),
                                 text(SettingsMessage.SETTINGS_PREVIEW_ONLY),
                             ),
-                            columns.value,
+                            UiRect(bounds.x + 253, bounds.y, 68, bounds.height),
                             muted,
                         )
                     is SettingsCard.VoiceStatus -> {
                         val status = state.voiceStatus
                         val display =
                             if (status?.connected == true && status.group != null)
-                                SettingsPresentation.voiceStatus(status.group)
+                                SettingsPresentation.displayValue(status.group, 68)
                             else
                                 SettingsPresentation.DisplayValue(
+                                    text(
+                                        when {
+                                            status == null ->
+                                                SettingsMessage.SETTINGS_VOICE_COMPACT_UNAVAILABLE
+                                            !status.connected ->
+                                                SettingsMessage.SETTINGS_VOICE_COMPACT_DISCONNECTED
+                                            else -> SettingsMessage.SETTINGS_VOICE_NEARBY
+                                        }
+                                    ),
                                     SettingsMenu.voiceName(status, text),
-                                    null,
                                 )
-                        value(c, display, columns.value, ink)
+                        value(c, display, UiRect(bounds.x + 253, bounds.y, 68, bounds.height), ink)
                     }
                 }
         }
@@ -326,62 +371,51 @@ internal object SettingsRenderer {
         }
     }
 
-    private fun controlBand(height: Int): Int = ((height - 27) / 18) * 9
-
-    /** Keep each tall control's entire ink above the next opaque background anchor. */
-    private fun cardBackground(
-        c: BodyCanvas,
-        bounds: UiRect,
-        card: SettingsCard,
-        region: Boolean,
-        cutout: UiRect?,
-    ) {
-        fun plain(rect: UiRect) {
-            c.fill(rect, MenuArt.v4Card, MenuArt.v4CardEdge, cutout)
-        }
-        fun band(rect: UiRect) {
-            val top = controlBand(rect.height)
-            plain(rect.copy(height = top))
-            surface(
-                c,
-                rect.copy(y = rect.y + top, height = 27),
-                MenuArt.v4CardTall,
-                MenuArt.v4CardTallEdge,
+    /** A single opaque card anchor leaves all later text and tall artwork unobscured. */
+    private fun cardBackground(c: BodyCanvas, bounds: UiRect, cutout: UiRect?) {
+        if (bounds.height in listOf(27, 36, 45)) {
+            val (tile, edge) =
+                when (bounds.height) {
+                    27 -> MenuArt.v4CardTall to MenuArt.v4CardTallEdge
+                    36 -> MenuArt.v4CompactCard to MenuArt.v4CompactCardEdge
+                    else -> MenuArt.v4CompactCardLong to MenuArt.v4CompactCardLongEdge
+                }
+            surface(c, bounds, tile, edge, MenuArt.v4Card, MenuArt.v4CardEdge, cutout)
+        } else {
+            // Synthetic long-copy fixtures can grow; current four-locale cards need three text
+            // lines.
+            for (y in bounds.y until bounds.y + bounds.height step 9) c.fill(
+                UiRect(bounds.x, y, bounds.width, 9),
                 MenuArt.v4Card,
                 MenuArt.v4CardEdge,
                 cutout,
             )
-            plain(rect.copy(y = rect.y + top + 27, height = rect.height - top - 27))
-        }
-        band(bounds.copy(width = 36))
-        plain(bounds.copy(x = bounds.x + 36, width = 168))
-        val right = bounds.copy(x = bounds.x + 204, width = 126)
-        when {
-            region -> {
-                plain(right.copy(height = 27))
-                plain(right.copy(y = bounds.y + 45, height = bounds.height - 45))
-            }
-            card is SettingsCard.LanguageChoice -> band(right)
-            card is SettingsCard.Toggle -> {
-                plain(right.copy(width = 89))
-                band(right.copy(x = right.x + 89, width = 37))
-            }
-            else -> plain(right)
         }
     }
 
     private fun tabs(c: BodyCanvas, selected: SettingsMenu.Tab, text: (SettingsMessage) -> String) {
-        val widths =
-            SettingsMenu.Tab.entries.map { maxOf(44, MenuFonts.textWidth(text(it.label)) + 6) }
-        var left = (c.width - widths.sum()) / 2
+        val names = SettingsMenu.Tab.entries.map { text(it.label) }
+        val widths = names.map { maxOf(36, MenuFonts.textWidth(it, true)) }
+        val gap = 6
+        var left = (c.width - widths.sum() - gap * (widths.size - 1)) / 2
         SettingsMenu.Tab.entries.forEachIndexed { index, tab ->
             val center = left + widths[index] / 2
-            c.art(if (tab == selected) MenuArt.v4TabSelected else MenuArt.v4Tab, center - 18, 45)
-            c.art(MenuArt.v4Icons.getValue(tab.name.lowercase()), center - 9, 49)
-            val label = text(tab.label)
-            c.label(label, center - MenuFonts.textWidth(label) / 2, 72, ink, shadow = false)
-            c.hit(left, 45, widths[index], 36, tab.key, Component.text(label))
-            left += widths[index]
+            c.art(
+                if (tab == selected) MenuArt.v4CompactTabSelected else MenuArt.v4CompactTab,
+                center - 18,
+                36,
+            )
+            c.art(MenuArt.v4Icons.getValue(tab.name.lowercase()), center - 9, 40)
+            c.label(
+                names[index],
+                center - MenuFonts.textWidth(names[index], true) / 2,
+                66,
+                ink,
+                shadow = false,
+                bold = true,
+            )
+            c.hit(left, 36, widths[index], 45, tab.key, Component.text(names[index]))
+            left += widths[index] + gap
         }
     }
 
@@ -398,33 +432,29 @@ internal object SettingsRenderer {
                 tooltipValue = state.region.value ?: text(SettingsMessage.SETTINGS_NEAREST),
             )
         val x = bounds.x + 204
-        c.label(display.value, x, bounds.y + 9, ink, shadow = false)
-        display.tooltip?.let { c.hit(x, bounds.y, 126, 18, null, Component.text(it)) }
+        display.tooltip?.let {
+            c.hit(bounds.x + 36, bounds.y, 159, bounds.height, null, Component.text(it))
+        }
+        val y = bounds.y + 9
         c.art(
             if (state.region.value == null) MenuArt.v4ModeAutomatic else MenuArt.v4ModeManual,
             x,
-            bounds.y + 27,
+            y,
         )
         val auto = text(SettingsMessage.REGION_MODE_AUTOMATIC)
         val manual = text(SettingsMessage.REGION_MODE_MANUAL)
-        c.label(auto, x + (63 - MenuFonts.textWidth(auto)) / 2, bounds.y + 28, ink, shadow = false)
-        c.label(
-            manual,
-            x + 63 + (63 - MenuFonts.textWidth(manual)) / 2,
-            bounds.y + 28,
-            ink,
-            shadow = false,
-        )
-        c.art(MenuArt.v4ModeCheck, x + (if (state.region.value == null) 54 else 117), bounds.y + 37)
+        c.label(auto, x + (63 - MenuFonts.textWidth(auto)) / 2, y + 2, ink, shadow = false)
+        c.label(manual, x + 63 + (63 - MenuFonts.textWidth(manual)) / 2, y + 2, ink, shadow = false)
+        c.art(MenuArt.v4ModeCheck, x + (if (state.region.value == null) 54 else 117), y + 11)
         c.hit(
             x,
-            bounds.y + 27,
+            y,
             63,
             18,
             if (state.region.value == null && !ui.choosingManualRegion) null
             else RegionTab.AUTOMATIC,
         )
-        c.hit(x + 63, bounds.y + 27, 63, 18, MANUAL_REGION)
+        c.hit(x + 63, y, 63, 18, MANUAL_REGION)
     }
 
     private fun value(
@@ -443,12 +473,12 @@ internal object SettingsRenderer {
         }
     }
 
-    internal fun wrap(text: String, width: Int): List<String> {
+    internal fun wrap(text: String, width: Int, bold: Boolean = false): List<String> {
         val lines = mutableListOf<String>()
         var line = ""
         for (word in text.split(Regex("\\s+"))) {
             val candidate = if (line.isEmpty()) word else "$line $word"
-            if (line.isNotEmpty() && MenuFonts.textWidth(candidate) > width) {
+            if (line.isNotEmpty() && MenuFonts.textWidth(candidate, bold) > width) {
                 lines += line
                 line = word
             } else line = candidate
