@@ -1,0 +1,159 @@
+package gg.grounds.player.settings
+
+import com.google.gson.JsonParser
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
+
+/** Pinned original Vanilla pixels; no Origin Realms assets or vector rasterizer. */
+internal object VanillaMaterials {
+    private const val TEXTURES = "assets/minecraft/textures/"
+    private val cache = mutableMapOf<String, BufferedImage>()
+    private val icons by lazy {
+        resource("icons.json").inputStream().reader().use {
+            JsonParser.parseReader(it).asJsonObject
+        }
+    }
+
+    fun resource(name: String): ByteArray =
+        checkNotNull(javaClass.getResourceAsStream("/menu-pack-source/settings/$name")).use {
+            it.readAllBytes()
+        }
+
+    fun texture(path: String): BufferedImage =
+        cache.getOrPut(path) {
+            VanillaFonts.clientEntry(if (path.startsWith("assets/")) path else TEXTURES + path)
+                .inputStream()
+                .use(ImageIO::read)
+        }
+
+    /** Exact native pixels, with only declared crops and the neutral GUI-button background mask. */
+    fun icon(name: String): BufferedImage {
+        val spec = icons.getAsJsonObject(name)
+        var image = texture(spec["entry"].asString)
+        spec.getAsJsonArray("crop")?.let { c ->
+            image = image.getSubimage(c[0].asInt, c[1].asInt, c[2].asInt, c[3].asInt)
+        }
+        val source = BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB)
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            val p = image.getRGB(x, y)
+            val r = p shr 16 and 255
+            val g = p shr 8 and 255
+            val b = p and 255
+            val background = spec.has("maskNeutralBackground") && r == g && g == b && r < 220
+            source.setRGB(x, y, if (background) 0 else p)
+        }
+        require(source.width <= 16 && source.height <= 16)
+        val xs =
+            (0 until source.width).filter { x ->
+                (0 until source.height).any { y -> source.getRGB(x, y) ushr 24 != 0 }
+            }
+        val ys =
+            (0 until source.height).filter { y ->
+                (0 until source.width).any { x -> source.getRGB(x, y) ushr 24 != 0 }
+            }
+        val out = BufferedImage(18, 18, BufferedImage.TYPE_INT_ARGB)
+        val ox = (18 - (xs.last() - xs.first() + 1)) / 2 - xs.first()
+        val oy = (18 - (ys.last() - ys.first() + 1)) / 2 - ys.first()
+        for (y in 0 until source.height) for (x in 0 until source.width) {
+            if (source.getRGB(x, y) ushr 24 != 0) out.setRGB(x + ox, y + oy, source.getRGB(x, y))
+        }
+        return out
+    }
+
+    /** Mojang's nine-slice metadata: native border pixels and tiled, unstretched center pixels. */
+    fun nineSlice(path: String, w: Int, h: Int): BufferedImage {
+        val image = texture(path)
+        val json =
+            VanillaFonts.clientEntry(TEXTURES + path + ".mcmeta").inputStream().reader().use {
+                JsonParser.parseReader(it).asJsonObject
+            }
+        val scaling = json.getAsJsonObject("gui").getAsJsonObject("scaling")
+        require(scaling["type"].asString == "nine_slice")
+        require(scaling["width"].asInt == image.width && scaling["height"].asInt == image.height)
+        val border = scaling["border"]
+        fun side(name: String) =
+            if (border.isJsonPrimitive) border.asInt else border.asJsonObject[name].asInt
+        val left = side("left")
+        val right = side("right")
+        val top = side("top")
+        val bottom = side("bottom")
+        require(w >= left + right && h >= top + bottom)
+        fun at(v: Int, target: Int, size: Int, before: Int, after: Int) =
+            when {
+                v < before -> v
+                v >= target - after -> size - (target - v)
+                else -> before + (v - before) % (size - before - after)
+            }
+        return BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until h) for (x in 0 until w) setRGB(
+                x,
+                y,
+                image.getRGB(
+                    at(x, w, image.width, left, right),
+                    at(y, h, image.height, top, bottom),
+                ),
+            )
+        }
+    }
+
+    fun tint(image: BufferedImage, r: Int, g: Int, b: Int, base: Int = 112): BufferedImage =
+        BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until height) for (x in 0 until width) {
+                val p = image.getRGB(x, y)
+                val light = p shr 16 and 255
+                setRGB(
+                    x,
+                    y,
+                    (p and -0x1000000) or
+                        ((light * r / base).coerceIn(0, 255) shl 16) or
+                        ((light * g / base).coerceIn(0, 255) shl 8) or
+                        (light * b / base).coerceIn(0, 255),
+                )
+            }
+        }
+
+    /**
+     * Warm selected gold retains source shading without clipping the bright native face to yellow.
+     */
+    fun gold(image: BufferedImage): BufferedImage =
+        BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until height) for (x in 0 until width) {
+                val p = image.getRGB(x, y)
+                val l = p shr 16 and 255
+                val r = if (l < 64) l * 110 / 64 else 215 + (l - 64) * 40 / 191
+                val g = if (l < 64) l * 80 / 64 else 157 + (l - 64) * 78 / 191
+                val b = if (l < 64) l * 20 / 64 else 25 + (l - 64) * 75 / 191
+                setRGB(x, y, (p and -0x1000000) or (r shl 16) or (g shl 8) or b)
+            }
+        }
+
+    fun tile(path: String, x0: Int, y0: Int, sw: Int, sh: Int, w: Int, h: Int): BufferedImage {
+        val source = texture(path)
+        return BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until h) for (x in 0 until w) setRGB(
+                x,
+                y,
+                source.getRGB(x0 + x % sw, y0 + y % sh),
+            )
+        }
+    }
+
+    fun paste(target: BufferedImage, source: BufferedImage, x0: Int, y0: Int) {
+        for (y in 0 until source.height) for (x in 0 until source.width) if (
+            source.getRGB(x, y) ushr 24 != 0
+        )
+            target.setRGB(x + x0, y + y0, source.getRGB(x, y))
+    }
+
+    /** Nearest-pixel reduction is used only for the existing small check marker, never icons. */
+    fun marker(w: Int, h: Int): BufferedImage {
+        val source = texture("gui/sprites/icon/checkmark.png")
+        return BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until h) for (x in 0 until w) setRGB(
+                x,
+                y,
+                source.getRGB(x * source.width / w, y * source.height / h),
+            )
+        }
+    }
+}

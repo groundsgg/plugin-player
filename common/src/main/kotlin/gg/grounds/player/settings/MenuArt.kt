@@ -44,8 +44,8 @@ internal object MenuArt {
      */
     @Suppress("unused") val panel = sprite("panel", PANEL_W, 99)
     val row = sprite("row", 220, 18)
-    val toggleOn = sprite("toggle_on", 28, 14)
-    val toggleOff = sprite("toggle_off", 28, 14)
+    val legacyToggleOn = sprite("toggle_on", 28, 14)
+    val legacyToggleOff = sprite("toggle_off", 28, 14)
     val arrowLeft = sprite("arrow_left", 14, 14)
     val arrowRight = sprite("arrow_right", 14, 14)
     /** The four-row panel of lobby 2.0.3; kept for the same reason as [panel]. */
@@ -233,7 +233,9 @@ internal object MenuArt {
     val v4ModeAutomatic = sprite("v4_mode_automatic", 126, 18)
     val v4ModeManual = sprite("v4_mode_manual", 126, 18)
 
-    /** Original 64px sources, sampled by Minecraft at 18px; transparent exterior is intentional. */
+    /**
+     * Native Vanilla pixels in18px sources and logical slots; transparent exterior is intentional.
+     */
     val v4Icons =
         listOf(
                 "general",
@@ -260,24 +262,25 @@ internal object MenuArt {
                 "region_preference",
             )
             .associateWith { name ->
-                // Pinned padded Phosphor rasters; checked against actual alpha bounds by the pack
-                // tests.
                 MenuSprite(
                         "v4_icon_$name",
                         all.size,
                         18,
                         18,
-                        sourceSize = 64,
+                        sourceSize = 18,
                         inkWidth =
                             when (name) {
-                                "social",
-                                "friend_requests" -> 17
+                                "general",
+                                "chat",
+                                "alerts",
                                 "language",
-                                "voice_hints",
-                                "match_sound",
-                                "particles" -> 16
-                                "party_voice" -> 14
-                                else -> 15
+                                "private_messages",
+                                "global_chat",
+                                "friend_alerts",
+                                "particles",
+                                "auto_requeue" -> 15
+                                "gameplay" -> 17
+                                else -> 16
                             },
                     )
                     .also { all += it }
@@ -316,6 +319,9 @@ internal object MenuArt {
     val v4CompactTab = sprite("v4_compact_tab", 36, 27)
     val v4CompactTabSelected = sprite("v4_compact_tab_selected", 36, 27)
     val v4CompactLanguage = sprite("v4_compact_language", 126, 18)
+
+    val toggleOn = sprite("v4_vanilla_toggle_on", 28, 14)
+    val toggleOff = sprite("v4_vanilla_toggle_off", 28, 14)
 
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {

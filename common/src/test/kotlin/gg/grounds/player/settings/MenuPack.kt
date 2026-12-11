@@ -21,10 +21,9 @@ internal object MenuPack {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
     fun files(): Map<String, ByteArray> = buildMap {
-        put("licenses/phosphor-icons-core-2.1.1-MIT.txt", PhosphorIcons.resource("LICENSE"))
         put(
-            "licenses/phosphor-icons-core-2.1.1-provenance.json",
-            PhosphorIcons.resource("provenance.json"),
+            "licenses/vanilla-settings-texture-provenance.json",
+            VanillaMaterials.resource("vanilla-sources.json"),
         )
         put("assets/grounds/font/menu/space.json", spaceFontJson().toByteArray())
         for (dy in 0 until MenuFonts.LINE_HEIGHT) {
@@ -238,12 +237,12 @@ internal object MenuPack {
                     g.fillRect(0, 0, w, 1)
                 },
             MenuArt.row to ::inset,
-            MenuArt.toggleOn to
+            MenuArt.legacyToggleOn to
                 { g, w, h ->
                     bevel(g, w, h, GREEN, GREEN_LIGHT, GREEN_DARK)
                     bevel(g, 12, h, FACE, LIGHT, SHADE, xOff = w - 12)
                 },
-            MenuArt.toggleOff to
+            MenuArt.legacyToggleOff to
                 { g, w, h ->
                     bevel(g, w, h, SLOT_DARK, SHADE, OUTLINE)
                     bevel(g, 12, h, FACE, LIGHT, SHADE)

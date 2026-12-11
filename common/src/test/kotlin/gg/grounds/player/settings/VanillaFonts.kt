@@ -26,7 +26,14 @@ internal object VanillaFonts {
         "https://piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar"
     private const val CLIENT_SHA1 = "e877b6a07acd633fb3bb475002175cec036e7b87"
 
-    private val loaded by lazy { load(clientJar()) }
+    private val pinnedClient by lazy { clientJar() }
+    private val loaded by lazy { load(pinnedClient) }
+
+    fun clientEntry(path: String): ByteArray =
+        ZipFile(pinnedClient.toFile()).use { jar ->
+            jar.getInputStream(checkNotNull(jar.getEntry(path)) { "Missing client entry $path" })
+                .use { it.readAllBytes() }
+        }
 
     /** Each bitmap provider's texture, by its `file`. */
     private val images = HashMap<String, BufferedImage>()

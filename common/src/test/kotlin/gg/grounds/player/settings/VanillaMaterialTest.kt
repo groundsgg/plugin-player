@@ -1,0 +1,137 @@
+package gg.grounds.player.settings
+
+import java.nio.file.Path
+import java.util.zip.ZipFile
+import javax.imageio.ImageIO
+import kotlin.test.*
+import org.junit.jupiter.api.Test
+
+class VanillaMaterialTest {
+    private fun source(path: String) =
+        ZipFile(
+                Path.of(
+                        System.getenv("MENU_CLIENT_JAR")
+                            ?: "${System.getProperty("user.home")}/.cache/grounds-menu/client-26.3.jar"
+                    )
+                    .toFile()
+            )
+            .use { jar ->
+                jar.getInputStream(jar.getEntry("assets/minecraft/textures/$path"))
+                    .use(ImageIO::read)
+            }
+
+    @Test
+    fun `button uses exact Vanilla200x20 border3 nine slice pixels`() {
+        val raw = source("gui/sprites/widget/button.png")
+        val button = MenuPack.image(MenuArt.v4CompactTab)
+        for (y in 0 until button.height) for (x in 0 until button.width) {
+            fun at(value: Int, target: Int, size: Int) =
+                when {
+                    value < 3 -> value
+                    value >= target - 3 -> size - (target - value)
+                    else -> 3 + (value - 3) % (size - 6)
+                }
+            assertEquals(
+                raw.getRGB(at(x, button.width, 200), at(y, button.height, 20)),
+                button.getRGB(x, y),
+                "$x,$y",
+            )
+        }
+    }
+
+    @Test
+    fun `native sources are pinned and derivation records real icon bounds`() {
+        val manifest =
+            com.google.gson.JsonParser.parseString(
+                    VanillaMaterials.resource("vanilla-sources.json").toString(Charsets.UTF_8)
+                )
+                .asJsonObject
+        val jar =
+            Path.of(
+                System.getenv("MENU_CLIENT_JAR")
+                    ?: "${System.getProperty("user.home")}/.cache/grounds-menu/client-26.3.jar"
+            )
+        fun hash(bytes: ByteArray, kind: String) =
+            java.security.MessageDigest.getInstance(kind).digest(bytes).joinToString("") {
+                "%02x".format(it)
+            }
+        assertEquals(
+            manifest["clientSha1"].asString,
+            hash(java.nio.file.Files.readAllBytes(jar), "SHA-1"),
+        )
+        manifest.getAsJsonObject("entries").entrySet().forEach { (entry, pin) ->
+            assertEquals(pin.asString, hash(VanillaFonts.clientEntry(entry), "SHA-256"), entry)
+        }
+        val out = Path.of("build/vanilla-round2")
+        java.nio.file.Files.createDirectories(out)
+        val rows = mutableListOf("name,inkWidth,left,right,top,bottom")
+        val sheet =
+            java.awt.image.BufferedImage(
+                MenuArt.v4Icons.size * 22,
+                22,
+                java.awt.image.BufferedImage.TYPE_INT_ARGB,
+            )
+        val g = sheet.createGraphics()
+        g.color = java.awt.Color(0xc6c6c6)
+        g.fillRect(0, 0, sheet.width, sheet.height)
+        MenuArt.v4Icons.entries.forEachIndexed { index, (name, sprite) ->
+            val image = VanillaMaterials.icon(name)
+            val xs =
+                (0 until 18).filter { x ->
+                    (0 until 18).any { y -> image.getRGB(x, y) ushr 24 != 0 }
+                }
+            val ys =
+                (0 until 18).filter { y ->
+                    (0 until 18).any { x -> image.getRGB(x, y) ushr 24 != 0 }
+                }
+            rows += "$name,${xs.last()+1},${xs.first()},${xs.last()},${ys.first()},${ys.last()}"
+            g.drawImage(image, index * 22 + 2, 2, null)
+        }
+        g.dispose()
+        javax.imageio.ImageIO.write(sheet, "png", out.resolve("icons-18.png").toFile())
+        java.nio.file.Files.writeString(out.resolve("icon-metrics.csv"), rows.joinToString("\n"))
+    }
+
+    @Test
+    fun `opaque native surfaces and separate warm gold and quiet green stay readable`() {
+        for (sprite in listOf(MenuArt.v4HeaderTall, MenuArt.v4FrameFillTall, MenuArt.v4CardTall)) {
+            val image = MenuPack.image(sprite)
+            assertTrue(
+                (0 until image.height).all { y ->
+                    (0 until image.width).all { x -> image.getRGB(x, y) ushr 24 == 255 }
+                },
+                sprite.name,
+            )
+        }
+        val selected = MenuPack.image(MenuArt.v4CompactTabSelected).getRGB(8, 10)
+        val on = MenuPack.image(MenuArt.toggleOn).getRGB(6, 7)
+        fun channel(p: Int, shift: Int) = p shr shift and 255
+        assertTrue(
+            channel(selected, 16) > channel(selected, 8) &&
+                channel(selected, 8) > channel(selected, 0) * 2
+        )
+        assertTrue(
+            channel(on, 8) > channel(on, 16) * 2 &&
+                channel(on, 8) in 90..170 &&
+                channel(on, 16) < 90
+        )
+    }
+
+    @Test
+    fun `pixel icons stay one to one and rejected library notices are absent`() {
+        val files = MenuPack.files()
+        assertTrue(files.keys.none { "phosphor" in it.lowercase() })
+        assertTrue(files.containsKey("licenses/vanilla-settings-texture-provenance.json"))
+        for (sprite in MenuArt.v4Icons.values) {
+            val image = MenuPack.image(sprite)
+            assertEquals(18, image.width, sprite.name)
+            assertEquals(18, image.height, sprite.name)
+            assertTrue(
+                (0 until 18).all { y ->
+                    (0 until 18).all { x -> image.getRGB(x, y) ushr 24 in listOf(0, 255) }
+                },
+                sprite.name,
+            )
+        }
+    }
+}

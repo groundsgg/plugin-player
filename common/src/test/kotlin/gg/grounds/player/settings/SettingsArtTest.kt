@@ -37,7 +37,7 @@ class SettingsArtTest {
     }
 
     @Test
-    fun `V4 family is appended and high resolution icons keep logical metrics`() {
+    fun `V4 family is appended and native pixel icons keep logical metrics`() {
         val added = MenuArt.sprites.drop(90)
         assertTrue(added.isNotEmpty(), "missing V4 assets")
         assertTrue(added.all { it.name.startsWith("v4_") && "question" !in it.name })
@@ -52,13 +52,13 @@ class SettingsArtTest {
             val image = MenuPack.image(s)
             assertEquals(18, s.width)
             assertEquals(18, s.height)
-            assertEquals(64, image.width)
-            assertEquals(64, image.height)
-            for (edge in 0 until 64) {
+            assertEquals(18, image.width)
+            assertEquals(18, image.height)
+            for (edge in 0 until 18) {
                 assertEquals(0, image.getRGB(edge, 0) ushr 24)
-                assertEquals(0, image.getRGB(edge, 63) ushr 24)
+                assertEquals(0, image.getRGB(edge, 17) ushr 24)
                 assertEquals(0, image.getRGB(0, edge) ushr 24)
-                assertEquals(0, image.getRGB(63, edge) ushr 24)
+                assertEquals(0, image.getRGB(17, edge) ushr 24)
             }
             val right =
                 (0 until image.width).last { x ->

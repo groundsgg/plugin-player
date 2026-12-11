@@ -1,90 +1,77 @@
 {
   "general": {
-    "color": "7e99aa",
-    "svg": "gear-duotone.svg"
+    "entry": "assets/minecraft/textures/item/comparator.png"
   },
   "region": {
-    "color": "6da76c",
-    "svg": "globe-hemisphere-west-duotone.svg"
+    "entry": "assets/minecraft/textures/item/compass_16.png"
   },
   "social": {
-    "color": "e8ae43",
-    "svg": "users-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/spectator/teleport_to_team.png"
   },
   "chat": {
-    "color": "68b5cf",
-    "svg": "chat-circle-text-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
+    "crop": [4, 4, 12, 12],
+    "maskNeutralBackground": true
   },
   "alerts": {
-    "color": "edc34d",
-    "svg": "bell-duotone.svg"
+    "entry": "assets/minecraft/textures/item/bell.png"
   },
   "gameplay": {
-    "color": "bcc7d0",
-    "svg": "sword-duotone.svg"
+    "entry": "assets/minecraft/textures/item/iron_sword.png"
   },
   "language": {
-    "color": "7e99aa",
-    "svg": "translate-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/icon/language.png"
   },
   "friend_requests": {
-    "color": "e8ae43",
-    "svg": "users-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/spectator/teleport_to_team.png"
   },
   "private_messages": {
-    "color": "68b5cf",
-    "svg": "chat-circle-text-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
+    "crop": [4, 4, 12, 12],
+    "maskNeutralBackground": true
   },
   "party_invites": {
-    "color": "68b5cf",
-    "svg": "envelope-simple-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/icon/invite.png"
   },
   "global_chat": {
-    "color": "edc34d",
-    "svg": "chat-circle-text-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
+    "crop": [4, 4, 12, 12],
+    "maskNeutralBackground": true
   },
   "party_voice": {
-    "color": "b087cc",
-    "svg": "microphone-duotone.svg"
+    "entry": "assets/minecraft/textures/item/goat_horn.png"
   },
   "voice_hints": {
-    "color": "b087cc",
-    "svg": "speaker-high-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
+    "crop": [0, 0, 16, 16]
   },
   "voice": {
-    "color": "68b5cf",
-    "svg": "headphones-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
+    "crop": [0, 0, 16, 16]
   },
   "mention_sound": {
-    "color": "e8ae43",
-    "svg": "at-duotone.svg"
+    "entry": "assets/minecraft/textures/item/name_tag.png"
   },
   "chat_filter": {
-    "color": "bcc7d0",
-    "svg": "funnel-duotone.svg"
+    "entry": "assets/minecraft/textures/item/hopper.png"
   },
   "friend_alerts": {
-    "color": "edc34d",
-    "svg": "bell-duotone.svg"
+    "entry": "assets/minecraft/textures/item/bell.png"
   },
   "match_sound": {
-    "color": "bcc7d0",
-    "svg": "speaker-high-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
+    "crop": [0, 0, 16, 16]
   },
   "sidebar": {
-    "color": "7e99aa",
-    "svg": "sidebar-duotone.svg"
+    "entry": "assets/minecraft/textures/gui/sprites/icon/news.png"
   },
   "particles": {
-    "color": "6da76c",
-    "svg": "sparkle-duotone.svg"
+    "entry": "assets/minecraft/textures/item/nether_star.png"
   },
   "auto_requeue": {
-    "color": "879297",
-    "svg": "arrows-clockwise-duotone.svg"
+    "entry": "assets/minecraft/textures/item/repeater.png"
   },
   "region_preference": {
-    "color": "68b5cf",
-    "svg": "globe-hemisphere-west-duotone.svg"
+    "entry": "assets/minecraft/textures/item/compass_16.png"
   }
 }

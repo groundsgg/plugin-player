@@ -1,134 +1,106 @@
 package gg.grounds.player.settings
 
-import java.awt.BasicStroke
-import java.awt.Color
-import java.awt.Graphics2D
 import java.awt.image.BufferedImage
 
-/**
- * Deterministic pixel/vector source renderer. No system fonts, gradients or platform antialiasing.
- */
+/** Actual Vanilla inventory, background and widget pixels, at native pixel scale. */
 internal object SettingsArtwork {
     fun image(sprite: MenuSprite): BufferedImage {
         if (sprite.sourceSize != null)
-            return PhosphorIcons.image(sprite.name.removePrefix("v4_icon_"))
-        val image = BufferedImage(sprite.width, sprite.height, BufferedImage.TYPE_INT_ARGB)
-        val g = image.createGraphics()
-        tile(g, sprite)
-        g.dispose()
-        return image
-    }
-
-    private fun tile(g: Graphics2D, s: MenuSprite) {
-        val w = s.width
-        val h = s.height
-        fun fill(color: Int, x: Int = 0, y: Int = 0, width: Int = w, height: Int = h) {
-            g.color = Color(color, true)
-            g.fillRect(x, y, width, height)
-        }
-        if (s.name.startsWith("v4_compact_")) {
-            when (s.name.removeSuffix("_edge")) {
-                "v4_compact_frame_fill" -> fill(0xffc6c6c6.toInt())
-                "v4_compact_card",
-                "v4_compact_card_long" -> fill(0xffb3b3b3.toInt())
-                "v4_compact_frame_top" -> {
-                    fill(0xffc6c6c6.toInt())
-                    fill(0xff171717.toInt(), 0, 0, w, 1)
-                    fill(0xffffffff.toInt(), 0, 1, w, 2)
+            return VanillaMaterials.icon(sprite.name.removePrefix("v4_icon_"))
+        val w = sprite.width
+        val h = sprite.height
+        val name = sprite.name.removeSuffix("_edge").removePrefix("v4_compact_").removePrefix("v4_")
+        fun body() = VanillaMaterials.tile("gui/container/inventory.png", 80, 40, 9, 9, w, h)
+        fun button() = VanillaMaterials.nineSlice("gui/sprites/widget/button.png", w, h)
+        return when (name) {
+            "frame_fill",
+            "frame_fill_tall",
+            "map_backdrop" -> body()
+            "card",
+            "card_tall",
+            "card_long" -> VanillaMaterials.tint(body(), 101, 101, 101)
+            "header",
+            "header_tall" ->
+                VanillaMaterials.tile(
+                    "gui/sprites/friends/background_dark.png",
+                    100,
+                    10,
+                    9,
+                    9,
+                    w,
+                    h,
+                )
+            "frame_top" -> VanillaMaterials.tile("gui/container/inventory.png", 80, 0, 9, 9, w, h)
+            "frame_bottom" ->
+                body().apply {
+                    val source = VanillaMaterials.texture("gui/container/inventory.png")
+                    for (y in h - 3 until h) for (x in 0 until w) setRGB(
+                        x,
+                        y,
+                        source.getRGB(80 + x % 9, 163 + y - (h - 3)),
+                    )
                 }
-                "v4_compact_frame_bottom" -> {
-                    fill(0xffc6c6c6.toInt())
-                    fill(0xff555555.toInt(), 0, h - 3, w, 2)
-                    fill(0xff171717.toInt(), 0, h - 1, w, 1)
+            "frame_left" -> VanillaMaterials.tile("gui/container/inventory.png", 0, 30, 3, 9, w, h)
+            "frame_right" ->
+                VanillaMaterials.tile("gui/container/inventory.png", 173, 30, 3, 9, w, h)
+            "dim" ->
+                VanillaMaterials.tint(body(), 0, 0, 0).apply {
+                    for (y in 0 until h) for (x in 0 until w) setRGB(x, y, 0x80000000.toInt())
                 }
-                "v4_compact_frame_left" -> {
-                    fill(0xff171717.toInt(), 0, 0, 1, h)
-                    fill(0xffffffff.toInt(), 1, 0, 2, h)
+            "tab",
+            "language",
+            "language_option",
+            "language_wide" -> button()
+            "tab_selected" -> VanillaMaterials.gold(button())
+            "language_selected",
+            "language_wide_selected" ->
+                button().apply {
+                    VanillaMaterials.paste(this, VanillaMaterials.marker(9, 8), w - 12, 5)
                 }
-                "v4_compact_frame_right" -> {
-                    fill(0xff555555.toInt(), 0, 0, 2, h)
-                    fill(0xff171717.toInt(), 2, 0, 1, h)
-                }
-                else -> {
-                    fill(0xff171717.toInt())
-                    fill(0xffc8c8c8.toInt(), 1, 1, w - 2, h - 2)
-                    fill(0xff414141.toInt(), 3, 3, w - 4, h - 4)
-                    val face =
-                        if (s.name.endsWith("selected")) 0xffe6b438.toInt() else 0xff707070.toInt()
-                    fill(face, 3, 3, w - 6, h - 6)
-                }
-            }
-            return
-        }
-        when (s.name.removeSuffix("_edge")) {
-            "v4_frame_fill",
-            "v4_frame_fill_tall",
-            "v4_map_backdrop" -> fill(0xffc6c6c6.toInt())
-            "v4_card",
-            "v4_card_tall" -> fill(0xffb3b3b3.toInt())
-            "v4_language_chevron" -> {
-                fill(0xffffffff.toInt(), 0, 1, 7, 1)
-                fill(0xffffffff.toInt(), 1, 2, 5, 1)
-                fill(0xffffffff.toInt(), 2, 3, 3, 1)
-                fill(0xffffffff.toInt(), 3, 4, 1, 1)
-            }
-            "v4_dim" -> fill(0x80000000.toInt())
-            "v4_header",
-            "v4_header_tall" -> fill(0xff373737.toInt())
-            "v4_frame_top" -> {
-                fill(0xffc6c6c6.toInt())
-                fill(0xff171717.toInt(), 0, 0, w, 1)
-                fill(0xffffffff.toInt(), 0, 1, w, 1)
-            }
-            "v4_frame_bottom" -> {
-                fill(0xffc6c6c6.toInt())
-                fill(0xff555555.toInt(), 0, h - 2, w, 1)
-                fill(0xff171717.toInt(), 0, h - 1, w, 1)
-            }
-            "v4_frame_left" -> {
-                fill(0xffc6c6c6.toInt())
-                fill(0xff171717.toInt(), 0, 0, 1, h)
-                fill(0xffffffff.toInt(), 1, 0, 1, h)
-            }
-            "v4_frame_right" -> {
-                fill(0xffc6c6c6.toInt())
-                fill(0xff555555.toInt(), w - 2, 0, 1, h)
-                fill(0xff171717.toInt(), w - 1, 0, 1, h)
-            }
-            "v4_mode_check" -> {
-                g.color = Color(0xff282828.toInt(), true)
-                g.drawLine(0, 3, 2, 5)
-                g.drawLine(2, 5, 5, 1)
-            }
-            else -> {
-                fill(0xff171717.toInt())
-                val face =
-                    when (s.name) {
-                        "v4_close" -> 0xffb74c4c.toInt()
-                        "v4_tab_selected" -> 0xffe6b438.toInt()
-                        else -> 0xff707070.toInt()
+            "mode_automatic",
+            "mode_manual" ->
+                button().apply {
+                    val selected = VanillaMaterials.gold(this)
+                    for (y in 0 until h) for (x in 0 until w) {
+                        if ((x < w / 2) == name.endsWith("automatic"))
+                            setRGB(x, y, selected.getRGB(x, y))
+                        if (x == w / 2)
+                            setRGB(
+                                x,
+                                y,
+                                VanillaMaterials.texture("gui/sprites/widget/button.png")
+                                    .getRGB(0, y.coerceAtMost(19)),
+                            )
                     }
-                fill(0xffbbbbbb.toInt(), 1, 1, w - 2, h - 2)
-                fill(0xff414141.toInt(), 2, 2, w - 3, h - 3)
-                fill(face, 2, 2, w - 4, h - 4)
-                if (s.name == "v4_close") {
-                    g.color = Color.WHITE
-                    g.stroke = BasicStroke(2f)
-                    g.drawLine(5, 5, 12, 12)
-                    g.drawLine(12, 5, 5, 12)
                 }
-                if (s.name.startsWith("v4_mode_")) {
-                    fill(0xff313131.toInt(), w / 2, 1, 1, h - 2)
-                    val x = if (s.name.endsWith("automatic")) 2 else w / 2 + 1
-                    fill(0xffe6b438.toInt(), x, 2, w / 2 - 3, h - 4)
+            "mode_check" -> VanillaMaterials.marker(w, h)
+            "close" ->
+                VanillaMaterials.tint(button(), 185, 70, 70).apply {
+                    val source = VanillaMaterials.texture("gui/sprites/widget/cross_button.png")
+                    for (y in 3..10) for (x in 3..10) {
+                        val pixel = source.getRGB(x, y)
+                        if ((pixel and 0xffffff) >= 0xe0e0e0) setRGB(x + 2, y + 2, pixel)
+                    }
                 }
-                if (s.name == "v4_language_selected" || s.name == "v4_language_wide_selected") {
-                    g.color = Color(0xffd64b)
-                    g.stroke = BasicStroke(2f)
-                    g.drawLine(w - 16, 9, w - 12, 13)
-                    g.drawLine(w - 12, 13, w - 6, 5)
+            "language_chevron" ->
+                BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
+                    for (y in 1..4) for (x in y - 1..7 - y) setRGB(x, y, -1)
                 }
+            "vanilla_toggle_on",
+            "vanilla_toggle_off" -> {
+                val track = VanillaMaterials.nineSlice("gui/sprites/widget/slider.png", w, h)
+                val out =
+                    if (name.endsWith("on")) VanillaMaterials.tint(track, 56, 130, 40, 115)
+                    else track
+                VanillaMaterials.paste(
+                    out,
+                    VanillaMaterials.nineSlice("gui/sprites/widget/slider_handle.png", 10, 12),
+                    if (name.endsWith("on")) w - 11 else 1,
+                    1,
+                )
+                out
             }
+            else -> error("Missing Vanilla material derivation ${sprite.name}")
         }
     }
 }

@@ -61,6 +61,14 @@ class MenuPackTest {
     @Test
     fun `writes the pack, every sprite within the PackSet's artwork limit`() {
         val out = Path.of("build/menu-pack")
+        Files.createDirectories(out.resolve("licenses"))
+        Files.writeString(
+            out.resolve("licenses/stale-generator-notice.txt"),
+            "Obsolete generated notice",
+        )
+        Files.walk(out).use { paths ->
+            paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+        }
         val sums = StringBuilder()
         for ((path, bytes) in MenuPack.files().toSortedMap()) {
             if (path.endsWith(".png"))
@@ -75,5 +83,18 @@ class MenuPackTest {
             sums.append("$sha  $path (${bytes.size} bytes)\n")
         }
         Files.writeString(out.resolve("SHA256SUMS"), sums)
+        val exported =
+            Files.walk(out).use { paths ->
+                paths
+                    .filter { Files.isRegularFile(it) }
+                    .map { out.relativize(it).toString().replace('\\', '/') }
+                    .toList()
+                    .toSet()
+            }
+        assertEquals(
+            MenuPack.files().keys + "SHA256SUMS",
+            exported,
+            "Export contains stale files from an earlier generator",
+        )
     }
 }
