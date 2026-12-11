@@ -255,17 +255,26 @@ internal object ClientSim {
         val arts = canvas.elements.filterIsInstance<Element.Art>()
         for (label in canvas.elements.filterIsInstance<Element.Label>()) {
             val line = label.y / MenuFonts.LINE_HEIGHT
-            val inkBottom =
-                label.y +
-                    if (label.title) MenuFonts.TITLE_GLYPH_HEIGHT + MenuFonts.TITLE_BOTTOM_OVERHANG
-                    else 8 + MenuFonts.TEXT_BOTTOM_OVERHANG
-            val right = label.x + label.width
+            val ink =
+                if (label.title)
+                    UiRect(
+                        0,
+                        -MenuFonts.TITLE_TOP_OVERHANG,
+                        label.width,
+                        MenuFonts.TITLE_GLYPH_HEIGHT +
+                            MenuFonts.TITLE_TOP_OVERHANG +
+                            MenuFonts.TITLE_BOTTOM_OVERHANG,
+                    )
+                else MenuFonts.inkBounds(label.text, label.bold)
+            val inkBottom = label.y + ink.y + ink.height
+            val left = label.x + ink.x
+            val right = left + ink.width
             for (art in arts) {
                 val covers =
                     art.y / MenuFonts.LINE_HEIGHT > line &&
                         art.y < inkBottom &&
                         art.x < right &&
-                        art.x + art.sprite.width > label.x &&
+                        art.x + art.sprite.width > left &&
                         !art.sprite.name.startsWith("hit_")
                 assertTrue(
                     !covers,

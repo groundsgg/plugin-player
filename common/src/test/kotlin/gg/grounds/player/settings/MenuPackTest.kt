@@ -18,6 +18,14 @@ import org.junit.jupiter.api.Test
 class MenuPackTest {
 
     @Test
+    fun `visible ink bounds match the pinned client`() {
+        val path = Path.of("src/main/resources/gg/grounds/player/settings/ink-bounds.txt")
+        val expected = MenuPack.inkBoundsTable()
+        if (System.getenv("MENU_PACK_UPDATE") == "1") Files.writeString(path, expected)
+        assertEquals(expected, Files.readString(path))
+    }
+
+    @Test
     fun `the advances table matches the client jar`() {
         val path = Path.of("src/main/resources/gg/grounds/player/settings/advances.txt")
         val expected = MenuPack.advancesTable()

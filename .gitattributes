@@ -1,0 +1,3 @@
+
+# Preserve original upstream SVG and MIT license bytes for provenance hashes.
+common/src/test/resources/menu-pack-source/settings/phosphor-duotone-2.1.1/* -text

@@ -62,10 +62,48 @@ internal object MenuFonts {
     /** Codepoints a label may use: Basic Latin, Latin-1 and Latin Extended-A. */
     val LABEL_RANGE = 0x20..0x17F
 
-    /**
-     * Glyph advances of vanilla's default font over [LABEL_RANGE], measured from the 26.3 client
-     * jar by `MenuPack` and checked in, so the server never needs the jar.
-     */
+    /** Painted glyph bounds generated from the pinned Vanilla textures, independent of advances. */
+    private val ink: Map<Int, UiRect> by lazy {
+        val stream = checkNotNull(javaClass.getResourceAsStream("ink-bounds.txt"))
+        stream.bufferedReader().useLines { lines ->
+            lines
+                .filter { it.isNotBlank() && !it.startsWith("#") }
+                .associate { line ->
+                    val fields = line.split(' ')
+                    fields[0].toInt(16) to
+                        UiRect(
+                            fields[1].toInt(),
+                            fields[2].toInt(),
+                            fields[3].toInt(),
+                            fields[4].toInt(),
+                        )
+                }
+        }
+    }
+
+    /** Visible bitmap ink, including bold overprint but excluding advance-only trailing space. */
+    fun inkBounds(text: String, bold: Boolean = false): UiRect {
+        var cursor = 0
+        val boxes = mutableListOf<UiRect>()
+        for (cp in text.codePoints().toArray()) {
+            val box = ink[cp] ?: error("no menu ink metrics for U+%04X".format(cp))
+            if (box.width > 0)
+                boxes +=
+                    box.copy(x = box.x + cursor, width = box.width + if (bold) BOLD_OFFSET else 0)
+            cursor += textWidth(String(Character.toChars(cp)), bold)
+        }
+        if (boxes.isEmpty()) return UiRect(0, 0, 0, 0)
+        val x = boxes.minOf { it.x }
+        val y = boxes.minOf { it.y }
+        return UiRect(
+            x,
+            y,
+            boxes.maxOf { it.x + it.width } - x,
+            boxes.maxOf { it.y + it.height } - y,
+        )
+    }
+
+    /** Pinned Vanilla advances over [LABEL_RANGE]; the server never needs the client jar. */
     private val advances: Map<Int, Int> by lazy { table("advances.txt") }
 
     private val titleAdvances: Map<Int, Int> by lazy { table("title-advances.txt") }

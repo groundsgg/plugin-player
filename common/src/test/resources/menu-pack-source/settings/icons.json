@@ -1,95 +1,90 @@
 {
   "general": {
     "color": "7e99aa",
-    "detail": "gear"
+    "svg": "gear-duotone.svg"
   },
   "region": {
     "color": "6da76c",
-    "detail": "globe"
+    "svg": "globe-hemisphere-west-duotone.svg"
   },
   "social": {
     "color": "e8ae43",
-    "detail": "people"
+    "svg": "users-duotone.svg"
   },
   "chat": {
     "color": "68b5cf",
-    "detail": "chat"
+    "svg": "chat-circle-text-duotone.svg"
   },
   "alerts": {
     "color": "edc34d",
-    "detail": "bell"
+    "svg": "bell-duotone.svg"
   },
   "gameplay": {
     "color": "bcc7d0",
-    "detail": "sword"
+    "svg": "sword-duotone.svg"
   },
   "language": {
     "color": "7e99aa",
-    "detail": "language"
+    "svg": "translate-duotone.svg"
   },
   "friend_requests": {
     "color": "e8ae43",
-    "detail": "people"
+    "svg": "users-duotone.svg"
   },
   "private_messages": {
     "color": "68b5cf",
-    "detail": "chat"
+    "svg": "chat-circle-text-duotone.svg"
   },
   "party_invites": {
     "color": "68b5cf",
-    "detail": "envelope"
+    "svg": "envelope-simple-duotone.svg"
   },
   "global_chat": {
     "color": "edc34d",
-    "detail": "chat"
+    "svg": "chat-circle-text-duotone.svg"
   },
   "party_voice": {
     "color": "b087cc",
-    "detail": "mic"
+    "svg": "microphone-duotone.svg"
   },
   "voice_hints": {
     "color": "b087cc",
-    "detail": "sound"
+    "svg": "speaker-high-duotone.svg"
   },
   "voice": {
     "color": "68b5cf",
-    "detail": "headphones"
+    "svg": "headphones-duotone.svg"
   },
   "mention_sound": {
     "color": "e8ae43",
-    "detail": "mention"
+    "svg": "at-duotone.svg"
   },
   "chat_filter": {
     "color": "bcc7d0",
-    "detail": "filter"
+    "svg": "funnel-duotone.svg"
   },
   "friend_alerts": {
     "color": "edc34d",
-    "detail": "bell"
+    "svg": "bell-duotone.svg"
   },
   "match_sound": {
     "color": "bcc7d0",
-    "polygons": [
-      [5, 24, 20, 24, 36, 8, 36, 56, 20, 41, 5, 41],
-      [43, 15, 49, 12, 59, 25, 59, 39, 49, 53, 43, 49, 52, 37, 52, 27]
-    ],
-    "detail": "sound"
+    "svg": "speaker-high-duotone.svg"
   },
   "sidebar": {
     "color": "7e99aa",
-    "polygons": [[5, 8, 59, 8, 59, 56, 5, 56]],
-    "detail": "sidebar"
+    "svg": "sidebar-duotone.svg"
   },
   "particles": {
     "color": "6da76c",
-    "detail": "star"
+    "svg": "sparkle-duotone.svg"
   },
   "auto_requeue": {
     "color": "879297",
-    "detail": "repeat"
+    "svg": "arrows-clockwise-duotone.svg"
   },
   "region_preference": {
     "color": "68b5cf",
-    "detail": "globe"
+    "svg": "globe-hemisphere-west-duotone.svg"
   }
 }

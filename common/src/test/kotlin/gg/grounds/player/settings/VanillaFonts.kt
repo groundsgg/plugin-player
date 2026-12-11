@@ -43,6 +43,32 @@ internal object VanillaFonts {
         return images.getValue(provider.file)
     }
 
+    /** Actual nearest-sampled provider pixels, with an 8px top margin for accented overhang. */
+    fun inkImage(text: String, bold: Boolean): java.awt.image.BufferedImage {
+        val image =
+            java.awt.image.BufferedImage(400, 40, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = image.createGraphics()
+        var x = 0
+        for (ch in text) {
+            if (ch != ' ') {
+                val provider = VanillaFonts.providers.first { it.chars.any { row -> ch in row } }
+                val row = provider.chars.indexOfFirst { ch in it }
+                val column = provider.chars[row].indexOf(ch)
+                val source = VanillaFonts.texture(provider)
+                val cw = source.width / provider.chars[0].length
+                val chh = source.height / provider.chars.size
+                val glyph = source.getSubimage(column * cw, row * chh, cw, chh)
+                val y = 8 + 7 - provider.ascent
+                val width = cw * provider.height / chh
+                g.drawImage(glyph, x, y, width, provider.height, null)
+                if (bold) g.drawImage(glyph, x + 1, y, width, provider.height, null)
+            }
+            x += MenuFonts.textWidth(ch.toString(), bold)
+        }
+        g.dispose()
+        return image
+    }
+
     /** Advance of [codepoint] in vanilla's default font, or null if no bitmap provider has it. */
     fun advance(codepoint: Int): Int? =
         when (codepoint) {

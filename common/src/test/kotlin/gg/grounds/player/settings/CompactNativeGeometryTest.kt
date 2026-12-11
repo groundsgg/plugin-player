@@ -73,10 +73,15 @@ class CompactNativeGeometryTest {
             val state = SettingsMenu.State(2, "eu", true, false, tab = tab)
             val canvas = SettingsRenderer.render(state, SettingsUiState(tab), metrics, text)
             val labels = canvas.elements.filterIsInstance<Element.Label>()
-            val captions = labels.filter { it.y == 66 }
+            val captions = labels.filter { it.y + MenuFonts.inkBounds(it.text, it.bold).y == 66 }
             assertEquals(SettingsMenu.Tab.entries.map { text(it.label) }, captions.map { it.text })
             assertTrue(
-                captions.zipWithNext().all { (left, right) -> left.x + left.width + 6 <= right.x }
+                captions.zipWithNext().all { (left, right) ->
+                    left.x +
+                        MenuFonts.inkBounds(left.text, left.bold).x +
+                        MenuFonts.inkBounds(left.text, left.bold).width +
+                        6 <= right.x + MenuFonts.inkBounds(right.text, right.bold).x
+                }
             )
             assertTrue(
                 captions.first().x >= 0 && captions.last().x + captions.last().width <= canvas.width
@@ -96,7 +101,13 @@ class CompactNativeGeometryTest {
             val heading = labels.single { it.text == text(SettingsMessage.SETTINGS_TITLE) }
             assertTrue(heading.bold && !heading.title)
             assertTrue(heading.width.toDouble() / canvas.width in 0.20..0.42)
-            assertEquals((canvas.width - heading.width) / 2, heading.x)
+            val headingInk = MenuFonts.inkBounds(heading.text, heading.bold)
+            assertTrue(
+                kotlin.math.abs(
+                    heading.x + headingInk.x + headingInk.width / 2.0 -
+                        (3 + (canvas.width - 7) / 2.0)
+                ) <= .5
+            )
             val page =
                 if (tab == SettingsMenu.Tab.REGION)
                     metrics.copy(contentTop = SettingsRenderer.REGION_CARD_TOP)

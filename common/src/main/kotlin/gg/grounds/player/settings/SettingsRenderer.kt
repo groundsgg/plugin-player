@@ -114,14 +114,7 @@ internal object SettingsRenderer {
             c.art(MenuArt.v4CompactFrameRight, c.width - 4, y)
         }
         val title = text(SettingsMessage.SETTINGS_TITLE)
-        c.label(
-            title,
-            (c.width - MenuFonts.textWidth(title, true)) / 2,
-            13,
-            NamedTextColor.WHITE,
-            shadow = false,
-            bold = true,
-        )
+        c.centeredLabel(title, UiRect(3, 9, c.width - 7, 27), NamedTextColor.WHITE, bold = true)
         c.art(MenuArt.v4Close, c.width - 31, 9)
         c.hit(c.width - 31, 9, 18, 18, Key.key(ClickTokens.NAMESPACE, "menu/close"))
         tabs(c, ui.tab, text)
@@ -210,13 +203,7 @@ internal object SettingsRenderer {
                             }
                         val choiceY = bounds.y + 9
                         c.art(MenuArt.v4CompactLanguage, bounds.x + 204, choiceY)
-                        c.label(
-                            name,
-                            bounds.x + 204 + (113 - MenuFonts.textWidth(name)) / 2,
-                            choiceY + 5,
-                            NamedTextColor.WHITE,
-                            shadow = false,
-                        )
+                        c.centeredLabel(name, UiRect(bounds.x + 204, choiceY, 113, 18))
                         c.art(MenuArt.v4LanguageChevron, bounds.x + 320, choiceY + 5)
                         c.hit(
                             bounds.x + 204,
@@ -362,7 +349,7 @@ internal object SettingsRenderer {
             val label =
                 if (language.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
                 else language.name
-            c.label(label, x + 5, y + 4, NamedTextColor.WHITE, shadow = false)
+            c.centeredLabel(label, UiRect(x, y, 144, 18))
             val hint =
                 if (language.code == null)
                     label + "\n" + text(SettingsMessage.SETTINGS_CLIENT_DEFAULT_HINT)
@@ -408,8 +395,10 @@ internal object SettingsRenderer {
             c.art(MenuArt.v4Icons.getValue(tab.name.lowercase()), center - 9, 40)
             c.label(
                 names[index],
-                center - MenuFonts.textWidth(names[index], true) / 2,
-                66,
+                center -
+                    MenuFonts.inkBounds(names[index], true).width / 2 -
+                    MenuFonts.inkBounds(names[index], true).x,
+                66 - MenuFonts.inkBounds(names[index], true).y,
                 ink,
                 shadow = false,
                 bold = true,

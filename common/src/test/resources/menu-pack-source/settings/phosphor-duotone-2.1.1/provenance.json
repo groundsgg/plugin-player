@@ -1,0 +1,28 @@
+{
+  "package": "@phosphor-icons/core",
+  "version": "2.1.1",
+  "repository": "https://github.com/phosphor-icons/core",
+  "tarball": "https://registry.npmjs.org/@phosphor-icons/core/-/core-2.1.1.tgz",
+  "integrity": "sha512-v4ARvrip4qBCImOE5rmPUylOEK4iiED9ZyKjcvzuezqMaiRASCHKcRIuvvxL/twvLpkfnEODCOJp5dM4eZilxQ==",
+  "license": "MIT",
+  "renderer": "org.apache.xmlgraphics:batik-transcoder:1.19",
+  "files": {
+    "LICENSE": "ddbe6082ec3cf979db47e5af549d2849c5d6182b3e005ef91ce1dbb9eb122f11",
+    "arrows-clockwise-duotone.svg": "32e3d1e35733d6ad0f9c03286ca756deb142e43f9cda1e5f36c3e3896b5d37ae",
+    "at-duotone.svg": "97e297431ac253758bf60327c5ae9fcd47aa93087add59f2d45238ae606992c5",
+    "bell-duotone.svg": "77f99c9aa7747cc92eae7c225d96e894c40275559e0f40d7ddb7513653a87c19",
+    "chat-circle-text-duotone.svg": "af780c6315531363c568d9d74c6cecbab33454fec1d70d298ad5995b18da1f10",
+    "envelope-simple-duotone.svg": "8cd858097658d41520072e3232a85185b697828751bb691bd54cd4960fc2d574",
+    "funnel-duotone.svg": "ba1eb55b4d6abd28131ac98dc5269957291f76d09ed3de4eef78c21c8cf73bb7",
+    "gear-duotone.svg": "844f6e041e4622283f651e76882c784af0627f950a6a2536e923b12e4ae5e590",
+    "globe-hemisphere-west-duotone.svg": "52a225637cebbe67a961f6066f2ef9c29a73b9645e78258bd39e6bb2f4784bb6",
+    "headphones-duotone.svg": "dd5428c82dcb5560e9558777c3a5b0b6abe9c48dcc2bbb1061669e6c8dc635d8",
+    "microphone-duotone.svg": "c1bd548c24ecfaaa07054cefd93885537c518234691f9614e144e52aa19eedce",
+    "sidebar-duotone.svg": "39e231ed6a94dfeb8face1559e5052a4ae5ff4ac5676fac633b51fde42b12d7d",
+    "sparkle-duotone.svg": "c4740b4365131487e4b49b54fc554a6cbdde28aaad74c5a8a8be2195b5fb4c19",
+    "speaker-high-duotone.svg": "df9b42e5af71a3f87a7588397ba9ad73f70133cbc1352e3f916ac8c2f380207b",
+    "sword-duotone.svg": "cd2fbecfe734ebc1cb0ddc44c02aa0d6a18882f3deab9fbf7a929df499be0c2c",
+    "translate-duotone.svg": "04eb7f04af76dfdc3e34444c9103caa2f46408604bceb8fb60bcca5c8822a780",
+    "users-duotone.svg": "bce473e028982d8383e97e4f4c9cde592564be57cc16c7a303fe72cfdced34ff"
+  }
+}

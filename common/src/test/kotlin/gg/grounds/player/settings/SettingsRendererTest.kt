@@ -45,7 +45,13 @@ class SettingsRendererTest {
                 labels.single {
                     it.text == text(SettingsMessage.SETTINGS_TITLE) && it.bold && !it.title
                 }
-            assertEquals((canvas.width - heading.width) / 2, heading.x)
+            val headingInk = MenuFonts.inkBounds(heading.text, heading.bold)
+            assertTrue(
+                kotlin.math.abs(
+                    heading.x + headingInk.x + headingInk.width / 2.0 -
+                        (3 + (canvas.width - 7) / 2.0)
+                ) <= .5
+            )
             assertTrue(
                 art.single { it.sprite == MenuArt.v4Close }.x >= heading.x + heading.width + 9
             )
@@ -65,7 +71,13 @@ class SettingsRendererTest {
                 )
             }
             for (other in SettingsMenu.Tab.entries) {
-                assertTrue(labels.any { it.text == text(other.label) && it.y == 66 && it.bold })
+                assertTrue(
+                    labels.any {
+                        it.text == text(other.label) &&
+                            it.y + MenuFonts.inkBounds(it.text, it.bold).y == 66 &&
+                            it.bold
+                    }
+                )
                 assertTrue(
                     canvas.elements.filterIsInstance<Element.Hit>().any { it.action == other.key }
                 )

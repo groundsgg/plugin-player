@@ -329,8 +329,12 @@ class SettingsMenuTest {
             val opening = SettingsMenu.openingLayout(SettingsMenu.Tab.GENERAL, text)
             val ready = SettingsMenu.layout(SettingsMenu.State(0, null, true, true), text)
             assertEquals(
-                ready.elements.filterIsInstance<Element.Label>().filter { it.y == 66 },
-                opening.elements.filterIsInstance<Element.Label>().filter { it.y == 66 },
+                ready.elements.filterIsInstance<Element.Label>().filter {
+                    it.y + MenuFonts.inkBounds(it.text, it.bold).y == 66
+                },
+                opening.elements.filterIsInstance<Element.Label>().filter {
+                    it.y + MenuFonts.inkBounds(it.text, it.bold).y == 66
+                },
             )
         }
     }

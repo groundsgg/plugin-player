@@ -260,14 +260,25 @@ internal object MenuArt {
                 "region_preference",
             )
             .associateWith { name ->
-                // The narrow microphone rounds to 15px of ink; other silhouettes round to 17px.
+                // Pinned padded Phosphor rasters; checked against actual alpha bounds by the pack
+                // tests.
                 MenuSprite(
                         "v4_icon_$name",
                         all.size,
                         18,
                         18,
                         sourceSize = 64,
-                        inkWidth = if (name == "party_voice") 15 else 17,
+                        inkWidth =
+                            when (name) {
+                                "social",
+                                "friend_requests" -> 17
+                                "language",
+                                "voice_hints",
+                                "match_sound",
+                                "particles" -> 16
+                                "party_voice" -> 14
+                                else -> 15
+                            },
                     )
                     .also { all += it }
             }

@@ -15,12 +15,17 @@ import javax.imageio.ImageIO
  * copied into groundsgg/resourcepacks; `MenuPackTest` writes it to `build/menu-pack/`.
  *
  * Every path sits under `assets/grounds/.../menu/` except the two shaders, which the PackSet has to
- * claim as vanilla overrides.
+ * claim as vanilla overrides. License/provenance notices live under `licenses/`.
  */
 internal object MenuPack {
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
     fun files(): Map<String, ByteArray> = buildMap {
+        put("licenses/phosphor-icons-core-2.1.1-MIT.txt", PhosphorIcons.resource("LICENSE"))
+        put(
+            "licenses/phosphor-icons-core-2.1.1-provenance.json",
+            PhosphorIcons.resource("provenance.json"),
+        )
         put("assets/grounds/font/menu/space.json", spaceFontJson().toByteArray())
         for (dy in 0 until MenuFonts.LINE_HEIGHT) {
             put("assets/grounds/font/menu/text_$dy.json", textFontJson(dy).toByteArray())
@@ -34,6 +39,29 @@ internal object MenuPack {
                 MenuPack::class.java.getResourceAsStream("/menu-pack/$path")
                     ?: error("missing test resource menu-pack/$path")
             put(path, stream.use { it.readAllBytes() })
+        }
+    }
+
+    fun inkBoundsTable(): String = buildString {
+        append("# Generated from pinned 26.3 bitmap ink by MenuPackTest. Do not edit.\n")
+        for (cp in MenuFonts.LABEL_RANGE) if (VanillaFonts.advance(cp) != null) {
+            val image = VanillaFonts.inkImage(String(Character.toChars(cp)), false)
+            val pixels =
+                (0 until image.width).flatMap { x ->
+                    (0 until image.height)
+                        .filter { y -> image.getRGB(x, y) ushr 24 != 0 }
+                        .map { y -> x to y }
+                }
+            val box =
+                if (pixels.isEmpty()) UiRect(0, 0, 0, 0)
+                else
+                    UiRect(
+                        pixels.minOf { it.first },
+                        pixels.minOf { it.second } - 8,
+                        pixels.maxOf { it.first } - pixels.minOf { it.first } + 1,
+                        pixels.maxOf { it.second } - pixels.minOf { it.second } + 1,
+                    )
+            append("%04x %d %d %d %d\n".format(cp, box.x, box.y, box.width, box.height))
         }
     }
 

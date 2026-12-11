@@ -145,6 +145,24 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         bold: Boolean = false,
     ) = apply { elements += Element.Label(text, x, y, color, shadow, title, bold) }
 
+    /** Centers painted pixels, rather than a provider's line box or trailing advance. */
+    fun centeredLabel(
+        text: String,
+        rect: UiRect,
+        color: TextColor = NamedTextColor.WHITE,
+        bold: Boolean = false,
+    ) = apply {
+        val ink = MenuFonts.inkBounds(text, bold)
+        label(
+            text,
+            rect.x + (rect.width - ink.width) / 2 - ink.x,
+            rect.y + (rect.height - ink.height) / 2 - ink.y,
+            color,
+            shadow = false,
+            bold = bold,
+        )
+    }
+
     fun hit(x: Int, y: Int, w: Int, h: Int, action: Key?, hover: Component? = null) = apply {
         elements += Element.Hit(x, y, w, h, action, hover)
     }
