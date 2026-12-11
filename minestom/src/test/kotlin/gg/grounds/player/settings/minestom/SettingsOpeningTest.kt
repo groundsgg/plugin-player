@@ -24,6 +24,8 @@ import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.minestom.server.MinecraftServer
 import net.minestom.server.advancements.AdvancementAction
+import net.minestom.server.codec.Transcoder
+import net.minestom.server.dialog.Dialog
 import net.minestom.server.entity.Player
 import net.minestom.server.event.EventDispatcher
 import net.minestom.server.event.EventNode
@@ -40,6 +42,7 @@ import net.minestom.server.network.packet.server.play.BundlePacket
 import net.minestom.server.network.packet.server.play.CloseWindowPacket
 import net.minestom.server.network.player.GameProfile
 import net.minestom.server.network.player.PlayerConnection
+import net.minestom.server.registry.RegistryTranscoder
 import net.minestom.server.thread.TickThread
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -54,6 +57,23 @@ class SettingsOpeningTest {
             Component.text("Done"),
             Key.key("grounds", "menu/close"),
         )
+
+    @Test
+    fun `settings dialog keeps native Notice close behavior and NONE after body clicks`() {
+        MinecraftServer.init()
+        val encoded =
+            Dialog.REGISTRY_CODEC.encode(
+                    RegistryTranscoder(Transcoder.JSON, MinecraftServer.process()),
+                    MinestomSettings.dialog(dialog),
+                )
+                .orElseThrow()
+                .toString()
+
+        assertTrue("\"type\":\"minecraft:notice\"" in encoded, encoded)
+        assertTrue("\"after_action\":\"none\"" in encoded, encoded)
+        assertTrue("grounds:menu/close" in encoded, encoded)
+        assertTrue("\"label\":\"Done\"" in encoded, encoded)
+    }
 
     @Test
     fun `owner dispatch is inline and a worker hands off to the player scheduler`() {

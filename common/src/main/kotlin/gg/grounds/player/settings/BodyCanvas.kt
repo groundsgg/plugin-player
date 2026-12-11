@@ -63,6 +63,28 @@ internal sealed interface Element {
  */
 internal class BodyCanvas(val width: Int, private val height: Int) {
     internal val elements = mutableListOf<Element>()
+    private val modals = mutableListOf<Modal>()
+
+    private data class Modal(
+        val x: Int,
+        val y: Int,
+        val w: Int,
+        val h: Int,
+        val elements: List<Element>,
+    ) {
+        fun intersects(left: Int, top: Int, right: Int, bottom: Int) =
+            x < right && left < x + w && y < bottom && top < y + h
+
+        fun clip(hit: Element.Hit): Element.Hit? {
+            val left = maxOf(hit.x, x)
+            val top = maxOf(hit.y, y)
+            val right = minOf(hit.x + hit.w, x + w)
+            val bottom = minOf(hit.y + hit.h, y + h)
+            return if (left < right && top < bottom)
+                hit.copy(x = left, y = top, w = right - left, h = bottom - top)
+            else null
+        }
+    }
 
     fun art(sprite: MenuSprite, x: Int, y: Int) = apply { elements += Element.Art(sprite, x, y) }
 
@@ -77,6 +99,16 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
 
     fun hit(x: Int, y: Int, w: Int, h: Int, action: Key?, hover: Component? = null) = apply {
         elements += Element.Hit(x, y, w, h, action, hover)
+    }
+
+    /**
+     * Add an explicit top layer. Its rectangle masks intersecting visuals and blocks all base hits.
+     */
+    fun modal(x: Int, y: Int, w: Int, h: Int, content: BodyCanvas.() -> Unit) = apply {
+        require(w > 0 && h > 0) { "modal bounds must be positive" }
+        val layer = BodyCanvas(width, height).apply(content)
+        require(layer.modals.isEmpty()) { "nested modal layers are not supported" }
+        modals += Modal(x, y, w, h, layer.elements.toList())
     }
 
     val lineCount: Int
@@ -104,8 +136,13 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         // x ranges collide.
         var cursor = 0
         val claimed = mutableListOf<Element.Hit>()
-        elements
-            .filterIsInstance<Element.Hit>()
+        val hits =
+            if (modals.isEmpty()) elements.filterIsInstance<Element.Hit>()
+            else
+                modals.flatMap { modal ->
+                    modal.elements.filterIsInstance<Element.Hit>().mapNotNull(modal::clip)
+                }
+        hits
             .filter { it.y < bottom && it.y + it.h > top }
             .sortedByDescending { minOf(bottom, it.y + it.h) - maxOf(top, it.y) }
             .forEach { hit ->
@@ -122,7 +159,31 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         cursor = 0
 
         // 2. visuals anchored on this line, art under text
-        val anchored = elements.filter { it !is Element.Hit && it.y in top until bottom }
+        val baseVisuals =
+            elements.filter { element ->
+                element !is Element.Hit &&
+                    !modals.any { modal ->
+                        when (element) {
+                            is Element.Art ->
+                                modal.intersects(
+                                    element.x,
+                                    element.y,
+                                    element.x + element.sprite.width,
+                                    element.y + element.sprite.height,
+                                )
+                            is Element.Label ->
+                                modal.intersects(
+                                    element.x,
+                                    element.y,
+                                    element.x + element.width,
+                                    element.y + if (element.title) 16 else 8,
+                                )
+                            is Element.Hit -> false
+                        }
+                    }
+            }
+        val modalVisuals = modals.flatMap { it.elements }.filter { it !is Element.Hit }
+        val anchored = (baseVisuals + modalVisuals).filter { it.y in top until bottom }
         for (e in anchored.sortedBy { if (it is Element.Art) 0 else 1 }) {
             val dy = e.y - top
             when (e) {
