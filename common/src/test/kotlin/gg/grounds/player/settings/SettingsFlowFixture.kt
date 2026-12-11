@@ -1,0 +1,144 @@
+package gg.grounds.player.settings
+
+import com.google.gson.JsonParser
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import net.kyori.adventure.audience.Audience
+import net.kyori.adventure.key.Key
+
+/** Real HTTP and rendered revision tokens; held writes make lifecycle races deterministic. */
+internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
+    class Player(val id: UUID = UUID.randomUUID()) : Audience
+
+    var current = Player()
+    val shown = LinkedBlockingQueue<SettingsDialog>()
+    val closed = LinkedBlockingQueue<Player>()
+    val requests = LinkedBlockingQueue<String>()
+    val writes = LinkedBlockingQueue<Pair<String, String>>()
+    val notifications = LinkedBlockingQueue<Player>()
+    val entered = CompletableFuture<Unit>()
+    val release = CompletableFuture<Unit>()
+    var beforeWrite: (String, String) -> Unit = { _, _ -> }
+    @Volatile var hold = false
+    @Volatile var region: String? = null
+    @Volatile var language = "en"
+    private val executor = Executors.newCachedThreadPool()
+    private val server =
+        HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            this.executor = this@SettingsFlowFixture.executor
+            createContext("/") { exchange ->
+                val path = exchange.requestURI.path
+                requests.add("${exchange.requestMethod} $path")
+                val body =
+                    if (exchange.requestMethod == "PUT") {
+                        val raw = exchange.requestBody.reader().readText()
+                        writes.add(path.substringAfterLast('/') to raw)
+                        if (hold) {
+                            entered.complete(Unit)
+                            release.get(5, TimeUnit.SECONDS)
+                        }
+                        beforeWrite(path, raw)
+                        val json = JsonParser.parseString(raw).asJsonObject
+                        if (path.endsWith("/region"))
+                            region = json["region"].takeUnless { it.isJsonNull }?.asString
+                        if (path.endsWith("/locale")) language = json["locale"].asString
+                        raw
+                    } else if (path.startsWith("/v1/social/")) SettingsSnapshotFixtures.social()
+                    else SettingsSnapshotFixtures.player(locale = language, region = region)
+                val bytes = body.toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+                exchange.close()
+            }
+            start()
+        }
+    val menu =
+        SettingsMenu(
+            object : SettingsPlatform<Player> {
+                override fun id(player: Player) = player.id
+
+                override fun isCurrent(player: Player) = player === current
+
+                override fun dispatch(player: Player, action: () -> Unit) = action()
+
+                override fun show(player: Player, dialog: SettingsDialog) {
+                    shown.add(dialog)
+                }
+
+                override fun close(player: Player) {
+                    closed.add(player)
+                }
+
+                override fun sendPluginMessage(
+                    player: Player,
+                    channel: String,
+                    message: ByteArray,
+                ) {
+                    notifications.add(player)
+                }
+            },
+            PlayerSettingsClient(
+                "http://127.0.0.1:${server.address.port}",
+                "http://127.0.0.1:${server.address.port}",
+                temporary.resolve("flow-token").also {
+                    Files.writeString(it, "test-workload-token")
+                },
+            ),
+            SettingsMenu.messages { false },
+        )
+
+    fun dialog(): SettingsDialog =
+        checkNotNull(shown.poll(5, TimeUnit.SECONDS)) { "Missing dialog" }
+
+    fun open(tab: SettingsMenu.Tab = SettingsMenu.Tab.GENERAL): SettingsDialog {
+        menu.open(current, tab)
+        return dialog()
+    }
+
+    fun token(dialog: SettingsDialog, x: Int, y: Int): Key =
+        checkNotNull(ClientSim.clickAt(dialog.body, x, y)) { "No control at $x,$y" }
+
+    fun click(dialog: SettingsDialog, x: Int, y: Int): SettingsDialog {
+        menu.onClick(current, token(dialog, x, y))
+        return dialog()
+    }
+
+    fun token(dialog: SettingsDialog, hover: String): Key =
+        checkNotNull(
+            ClientSim.lines(dialog.body)
+                .flatten()
+                .first {
+                    it.hover?.let(
+                        net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+                            .plainText()::serialize
+                    ) == hover && it.click != null
+                }
+                .click
+        )
+
+    fun click(dialog: SettingsDialog, hover: String): SettingsDialog {
+        menu.onClick(current, token(dialog, hover))
+        return dialog()
+    }
+
+    fun pick(dialog: SettingsDialog, latitude: Double, longitude: Double): SettingsDialog {
+        val (x, y) = WorldMap.project(latitude, longitude)
+        return click(dialog, 13 + x, SettingsRenderer.MAP_TOP + y)
+    }
+
+    fun nextWrite(): Pair<String, String> = checkNotNull(writes.poll(5, TimeUnit.SECONDS))
+
+    override fun close() {
+        release.complete(Unit)
+        menu.close()
+        server.stop(0)
+        executor.shutdownNow()
+    }
+}

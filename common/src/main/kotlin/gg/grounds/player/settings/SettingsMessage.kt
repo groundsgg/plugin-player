@@ -43,6 +43,7 @@ enum class SettingsMessage(
     SETTINGS_REGION_AS("settings.region.as"),
     SETTINGS_REGION_OC("settings.region.oc"),
     SETTINGS_REGION_AF("settings.region.af"),
+    REGION_CHOOSE_CONTINENT("region.choose.continent"),
     REGION_MENU_TITLE("region.menu.title"),
     REGION_MODE_AUTOMATIC("region.mode.automatic"),
     REGION_MODE_MANUAL("region.mode.manual"),

@@ -325,8 +325,13 @@ class SettingsMenu<P : Audience>(
                     if (session.state === state) show(session, state)
                 }
             }
+            SettingsRenderer.MANUAL_REGION -> {
+                session.uiState = session.uiState.copy(choosingManualRegion = true)
+                show(session, state)
+            }
             RegionTab.AUTOMATIC,
             in RegionTab.PICKS -> {
+                session.uiState = session.uiState.copy(choosingManualRegion = false)
                 val region = RegionTab.PICKS[action]?.code
                 if (region == state.region.value) show(session, state)
                 else

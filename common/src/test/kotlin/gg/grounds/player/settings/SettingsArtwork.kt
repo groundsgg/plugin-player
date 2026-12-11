@@ -90,6 +90,12 @@ internal object SettingsArtwork {
             "v4_map_backdrop" -> fill(0xffc6c6c6.toInt())
             "v4_card",
             "v4_card_tall" -> fill(0xffb3b3b3.toInt())
+            "v4_language_chevron" -> {
+                fill(0xffffffff.toInt(), 0, 1, 7, 1)
+                fill(0xffffffff.toInt(), 1, 2, 5, 1)
+                fill(0xffffffff.toInt(), 2, 3, 3, 1)
+                fill(0xffffffff.toInt(), 3, 4, 1, 1)
+            }
             "v4_dim" -> fill(0x80000000.toInt())
             "v4_header",
             "v4_header_tall" -> fill(0xff373737.toInt())

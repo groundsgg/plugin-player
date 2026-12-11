@@ -282,6 +282,8 @@ internal object MenuArt {
     val v4LanguageWide = sprite("v4_language_wide", 144, 18)
     val v4LanguageWideSelected = sprite("v4_language_wide_selected", 144, 18)
 
+    val v4LanguageChevron = sprite("v4_language_chevron", 7, 7)
+
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {
             sprite("map3_${continent.code}_picked", it.w + 2, it.h + 2)

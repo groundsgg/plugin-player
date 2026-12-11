@@ -107,8 +107,10 @@ internal object ClientSim {
     }
 
     /** Every glyph of every line as the client measures it, in canvas pixels. */
-    private fun areas(canvas: BodyCanvas): List<List<Area>> =
-        lines(canvas.render()).mapIndexed { index, line ->
+    private fun areas(canvas: BodyCanvas): List<List<Area>> = areas(canvas.render())
+
+    private fun areas(body: Component): List<List<Area>> =
+        lines(body).mapIndexed { index, line ->
             val top = index * MenuFonts.LINE_HEIGHT
             var x = 0
             line.map { g ->
@@ -176,6 +178,8 @@ internal object ClientSim {
 
     /** The click a press at canvas pixel (x, y) sends, or null. */
     fun clickAt(canvas: BodyCanvas, x: Int, y: Int): Key? = find(areas(canvas), x, y) { it.click }
+
+    fun clickAt(body: Component, x: Int, y: Int): Key? = find(areas(body), x, y) { it.click }
 
     /** The tooltip shown with the mouse at canvas pixel (x, y), or null. */
     fun hoverAt(canvas: BodyCanvas, x: Int, y: Int): Component? =

@@ -143,6 +143,9 @@ internal object SettingsRenderer {
                 MenuArt.v4FrameFillEdge,
                 popup,
             )
+            if (ui.choosingManualRegion) {
+                c.label(text(SettingsMessage.REGION_CHOOSE_CONTINENT), 13, 117, ink, shadow = false)
+            }
             RegionTab.draw(
                 c,
                 13,
@@ -174,7 +177,7 @@ internal object SettingsRenderer {
                     shadow = false,
                 )
             }
-            if (ui.tab == SettingsMenu.Tab.REGION) region(c, state, bounds, text)
+            if (ui.tab == SettingsMenu.Tab.REGION) region(c, state, ui, bounds, text)
             else
                 when (card) {
                     is SettingsCard.LanguageChoice -> {
@@ -185,7 +188,7 @@ internal object SettingsRenderer {
                             }
                         val choiceY = bounds.y + controlBand(bounds.height) + 9
                         c.art(MenuArt.v4LanguageOption, bounds.x + 204, choiceY)
-                        val lines = wrap(name, 116)
+                        val lines = wrap(name, 109)
                         lines.forEachIndexed { line, value ->
                             c.label(
                                 value,
@@ -195,6 +198,7 @@ internal object SettingsRenderer {
                                 shadow = false,
                             )
                         }
+                        c.art(MenuArt.v4LanguageChevron, bounds.x + 320, choiceY + 5)
                         c.hit(
                             bounds.x + 204,
                             choiceY,
@@ -384,6 +388,7 @@ internal object SettingsRenderer {
     private fun region(
         c: BodyCanvas,
         state: SettingsMenu.State,
+        ui: SettingsUiState,
         bounds: UiRect,
         text: (SettingsMessage) -> String,
     ) {
@@ -416,7 +421,8 @@ internal object SettingsRenderer {
             bounds.y + 27,
             63,
             18,
-            if (state.region.value == null) null else RegionTab.AUTOMATIC,
+            if (state.region.value == null && !ui.choosingManualRegion) null
+            else RegionTab.AUTOMATIC,
         )
         c.hit(x + 63, bounds.y + 27, 63, 18, MANUAL_REGION)
     }

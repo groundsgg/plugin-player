@@ -49,6 +49,55 @@ class RegionTabTest {
         }
 
     @Test
+    fun `manual selection prompt keeps automatic checked and all six picks available in every locale`() {
+        for (text in texts.values) {
+            val state = SettingsMenu.State(0, null, true, true, Tab.REGION, emptySet())
+            val choosing =
+                SettingsRenderer.render(
+                    state,
+                    SettingsUiState(Tab.REGION, choosingManualRegion = true),
+                    SettingsRenderer.metrics,
+                    text,
+                )
+            val labels = choosing.elements.filterIsInstance<Element.Label>()
+            assertTrue(labels.any { it.y == 117 }, "Missing local continent prompt")
+            assertTrue(labels.filter { it.y == 117 }.all { it.x + it.width <= 343 })
+            val hits = choosing.elements.filterIsInstance<Element.Hit>()
+            assertTrue(hits.any { it.action == RegionTab.AUTOMATIC })
+            assertEquals(
+                RegionTab.PICKS.keys,
+                hits.mapNotNull { it.action }.filter { it in RegionTab.PICKS }.toSet(),
+            )
+            assertTrue(
+                choosing.elements.filterIsInstance<Element.Art>().any {
+                    it.sprite == MenuArt.v4ModeAutomatic
+                }
+            )
+            ClientSim.assertWellFormed(choosing)
+            ClientSim.assertNoCoveredText(choosing)
+        }
+    }
+
+    @Test
+    fun `language selection cue fits alongside every complete selected name`() {
+        for (text in texts.values) for (language in SettingsMenu.LANGUAGES.indices) {
+            val canvas = SettingsMenu.layout(SettingsMenu.State(language, null, true, true), text)
+            val cue =
+                canvas.elements.filterIsInstance<Element.Art>().firstOrNull {
+                    it.sprite.name == "v4_language_chevron"
+                }
+            assertNotNull(cue, "Missing language selection chevron")
+            val name =
+                SettingsMenu.LANGUAGES[language].let {
+                    if (it.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT) else it.name
+                }
+            val label = canvas.elements.filterIsInstance<Element.Label>().first { it.text == name }
+            assertTrue(label.x + label.width <= cue.x - 1, name)
+            assertTrue(cue.x + cue.sprite.width <= 343)
+        }
+    }
+
+    @Test
     fun `the map is the rasterised world, continents where they belong`() {
         assertEquals(WorldMap.WIDTH, WorldMap.rows.first().length)
         val continentAt = { lat: Double, lon: Double ->
