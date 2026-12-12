@@ -135,6 +135,44 @@ internal object VanillaMaterials {
         }
     }
 
+    /** Grounds classic variant: compose original Vanilla slices, then declared region colors. */
+    fun classicButton(w: Int, h: Int, face: Int = 0x949494): BufferedImage {
+        require(w >= 5 && h >= 6)
+        val out = nineSlice("gui/sprites/widget/button.png", w, h)
+        // Original menu outline stays black; the native text-field border supplies a full rim.
+        paste(
+            out,
+            tint(
+                nineSlice("gui/sprites/widget/text_field_highlighted.png", w - 2, h - 3),
+                186,
+                186,
+                186,
+                255,
+            ),
+            1,
+            1,
+        )
+        paste(
+            out,
+            tint(
+                tile("gui/sprites/container/beacon/button.png", 1, 1, 20, 20, w - 4, h - 5),
+                face shr 16 and 255,
+                face shr 8 and 255,
+                face and 255,
+                139,
+            ),
+            2,
+            2,
+        )
+        paste(
+            out,
+            tint(tile("gui/container/inventory.png", 80, 163, 9, 1, w - 2, 1), 88, 88, 90, 85),
+            1,
+            h - 2,
+        )
+        return out
+    }
+
     fun tint(image: BufferedImage, r: Int, g: Int, b: Int, base: Int = 112): BufferedImage =
         BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB).apply {
             for (y in 0 until height) for (x in 0 until width) {

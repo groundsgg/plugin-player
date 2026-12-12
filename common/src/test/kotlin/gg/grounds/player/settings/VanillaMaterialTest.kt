@@ -24,22 +24,14 @@ class VanillaMaterialTest {
     }
 
     @Test
-    fun `button uses exact Vanilla beacon22x22 border1 pixels`() {
-        val raw = source("gui/sprites/container/beacon/button.png")
+    fun `classic button uses declared native piece composition without changing panel source`() {
         val button = MenuPack.image(MenuArt.v4CompactTab)
-        for (y in 0 until button.height) for (x in 0 until button.width) {
-            fun at(value: Int, target: Int, size: Int) =
-                when {
-                    value < 1 -> value
-                    value >= target - 1 -> size - (target - value)
-                    else -> 1 + (value - 1) % (size - 2)
-                }
-            assertEquals(
-                raw.getRGB(at(x, button.width, 22), at(y, button.height, 22)),
-                button.getRGB(x, y),
-                "$x,$y",
-            )
-        }
+        assertEquals(0xff000000.toInt(), button.getRGB(0, 0))
+        assertEquals(0xffbababa.toInt(), button.getRGB(1, 1))
+        assertEquals(0xff949494.toInt(), button.getRGB(2, 2))
+        assertEquals(0xffbababa.toInt(), button.getRGB(2, button.height - 3))
+        assertEquals(0xff58585a.toInt(), button.getRGB(2, button.height - 2))
+        assertEquals(0xff000000.toInt(), button.getRGB(2, button.height - 1))
     }
 
     @Test

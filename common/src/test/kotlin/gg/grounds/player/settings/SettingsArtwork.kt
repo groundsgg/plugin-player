@@ -11,7 +11,8 @@ internal object SettingsArtwork {
         val h = sprite.height
         val name = sprite.name.removeSuffix("_edge").removePrefix("v4_compact_").removePrefix("v4_")
         fun body() = VanillaMaterials.tile("gui/container/inventory.png", 80, 40, 9, 9, w, h)
-        fun button(selected: Boolean = false) = VanillaMaterials.containerButton(w, h, selected)
+        fun button(selected: Boolean = false) =
+            VanillaMaterials.classicButton(w, h, if (selected) 0xe6bb36 else 0x949494)
         fun inventoryCorner(sx: Int, sy: Int) =
             VanillaMaterials.tile("gui/container/inventory.png", sx, sy, 9, 9, w, h).apply {
                 // The first inventory slot starts at7,7: retain the complete five-pixel
@@ -23,11 +24,7 @@ internal object SettingsArtwork {
                     if (innerX && innerY) setRGB(x, y, cleanBody)
                 }
             }
-        fun selectedButton() =
-            button(true).apply {
-                val gold = VanillaMaterials.gold(this)
-                for (y in 1 until h - 1) for (x in 1 until w - 1) setRGB(x, y, gold.getRGB(x, y))
-            }
+        fun selectedButton() = button(true)
         return when (name) {
             "frame_fill",
             "frame_fill_tall",
@@ -79,18 +76,14 @@ internal object SettingsArtwork {
                             setRGB(
                                 x,
                                 y,
-                                VanillaMaterials.texture(
-                                        "gui/sprites/container/beacon/button_selected.png"
-                                    )
-                                    .getRGB(0, y.coerceAtMost(21)),
+                                VanillaMaterials.texture("gui/sprites/widget/button.png")
+                                    .getRGB(0, y.coerceAtMost(19)),
                             )
                     }
                 }
             "mode_check" -> VanillaMaterials.gold(VanillaMaterials.marker(w, h))
             "close" ->
-                button().apply {
-                    val red = VanillaMaterials.tint(this, 185, 70, 70, 139)
-                    for (y in 1 until h - 1) for (x in 1 until w - 1) setRGB(x, y, red.getRGB(x, y))
+                VanillaMaterials.classicButton(w, h, 0xb94646).apply {
                     val source = VanillaMaterials.texture("gui/sprites/widget/cross_button.png")
                     for (y in 3..10) for (x in 3..10) {
                         val pixel = source.getRGB(x, y)
