@@ -11,7 +11,23 @@ internal object SettingsArtwork {
         val h = sprite.height
         val name = sprite.name.removeSuffix("_edge").removePrefix("v4_compact_").removePrefix("v4_")
         fun body() = VanillaMaterials.tile("gui/container/inventory.png", 80, 40, 9, 9, w, h)
-        fun button() = VanillaMaterials.nineSlice("gui/sprites/widget/button.png", w, h)
+        fun button(selected: Boolean = false) = VanillaMaterials.containerButton(w, h, selected)
+        fun inventoryCorner(sx: Int, sy: Int) =
+            VanillaMaterials.tile("gui/container/inventory.png", sx, sy, 9, 9, w, h).apply {
+                // The first inventory slot starts at7,7: retain the complete five-pixel
+                // outer transition, not unrelated slot content inside the corner crop.
+                val cleanBody = body().getRGB(0, 0)
+                for (y in 0 until h) for (x in 0 until w) {
+                    val innerX = if (sx == 0) x >= 5 else x < 4
+                    val innerY = if (sy == 0) y >= 5 else y < 4
+                    if (innerX && innerY) setRGB(x, y, cleanBody)
+                }
+            }
+        fun selectedButton() =
+            button(true).apply {
+                val gold = VanillaMaterials.gold(this)
+                for (y in 1 until h - 1) for (x in 1 until w - 1) setRGB(x, y, gold.getRGB(x, y))
+            }
         return when (name) {
             "frame_fill",
             "frame_fill_tall",
@@ -21,6 +37,10 @@ internal object SettingsArtwork {
             "card_long" -> body()
             "header",
             "header_tall" -> VanillaMaterials.tint(body(), 78, 78, 78, 198)
+            "inventory_top_left" -> inventoryCorner(0, 0)
+            "inventory_top_right" -> inventoryCorner(167, 0)
+            "inventory_bottom_left" -> inventoryCorner(0, 157)
+            "inventory_bottom_right" -> inventoryCorner(167, 157)
             "frame_top" -> VanillaMaterials.tile("gui/container/inventory.png", 80, 0, 9, 9, w, h)
             "frame_bottom" ->
                 body().apply {
@@ -42,7 +62,7 @@ internal object SettingsArtwork {
             "language",
             "language_option",
             "language_wide" -> button()
-            "tab_selected" -> VanillaMaterials.gold(button())
+            "tab_selected" -> selectedButton()
             "language_selected",
             "language_wide_selected" ->
                 button().apply {
@@ -51,7 +71,7 @@ internal object SettingsArtwork {
             "mode_automatic",
             "mode_manual" ->
                 button().apply {
-                    val selected = VanillaMaterials.gold(this)
+                    val selected = selectedButton()
                     for (y in 0 until h) for (x in 0 until w) {
                         if ((x < w / 2) == name.endsWith("automatic"))
                             setRGB(x, y, selected.getRGB(x, y))
@@ -59,14 +79,18 @@ internal object SettingsArtwork {
                             setRGB(
                                 x,
                                 y,
-                                VanillaMaterials.texture("gui/sprites/widget/button.png")
-                                    .getRGB(0, y.coerceAtMost(19)),
+                                VanillaMaterials.texture(
+                                        "gui/sprites/container/beacon/button_selected.png"
+                                    )
+                                    .getRGB(0, y.coerceAtMost(21)),
                             )
                     }
                 }
-            "mode_check" -> VanillaMaterials.marker(w, h)
+            "mode_check" -> VanillaMaterials.gold(VanillaMaterials.marker(w, h))
             "close" ->
-                VanillaMaterials.tint(button(), 185, 70, 70).apply {
+                button().apply {
+                    val red = VanillaMaterials.tint(this, 185, 70, 70, 139)
+                    for (y in 1 until h - 1) for (x in 1 until w - 1) setRGB(x, y, red.getRGB(x, y))
                     val source = VanillaMaterials.texture("gui/sprites/widget/cross_button.png")
                     for (y in 3..10) for (x in 3..10) {
                         val pixel = source.getRGB(x, y)
@@ -81,7 +105,7 @@ internal object SettingsArtwork {
             "vanilla_toggle_off" -> {
                 val track = VanillaMaterials.nineSlice("gui/sprites/widget/slider.png", w, h)
                 val out =
-                    if (name.endsWith("on")) VanillaMaterials.tint(track, 56, 130, 40, 115)
+                    if (name.endsWith("on")) VanillaMaterials.tint(track, 56, 130, 40, 46)
                     else track
                 VanillaMaterials.paste(
                     out,

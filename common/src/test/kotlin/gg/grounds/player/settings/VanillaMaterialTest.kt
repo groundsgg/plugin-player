@@ -1,13 +1,11 @@
 package gg.grounds.player.settings
 
 import java.nio.file.Path
-import javax.imageio.ImageIO
 import kotlin.test.*
 import org.junit.jupiter.api.Test
 
 class VanillaMaterialTest {
-    private fun source(path: String) =
-        VanillaFonts.clientEntry("assets/minecraft/textures/$path").inputStream().use(ImageIO::read)
+    private fun source(path: String) = VanillaMaterials.texture(path)
 
     @Test
     fun `menu panels retain original inventory gray and a neutral dark header`() {
@@ -26,18 +24,18 @@ class VanillaMaterialTest {
     }
 
     @Test
-    fun `button uses exact Vanilla200x20 border3 nine slice pixels`() {
-        val raw = source("gui/sprites/widget/button.png")
+    fun `button uses exact Vanilla beacon22x22 border1 pixels`() {
+        val raw = source("gui/sprites/container/beacon/button.png")
         val button = MenuPack.image(MenuArt.v4CompactTab)
         for (y in 0 until button.height) for (x in 0 until button.width) {
             fun at(value: Int, target: Int, size: Int) =
                 when {
-                    value < 3 -> value
-                    value >= target - 3 -> size - (target - value)
-                    else -> 3 + (value - 3) % (size - 6)
+                    value < 1 -> value
+                    value >= target - 1 -> size - (target - value)
+                    else -> 1 + (value - 1) % (size - 2)
                 }
             assertEquals(
-                raw.getRGB(at(x, button.width, 200), at(y, button.height, 20)),
+                raw.getRGB(at(x, button.width, 22), at(y, button.height, 22)),
                 button.getRGB(x, y),
                 "$x,$y",
             )
@@ -106,6 +104,12 @@ class VanillaMaterialTest {
         }
         val selected = MenuPack.image(MenuArt.v4CompactTabSelected).getRGB(8, 10)
         val on = MenuPack.image(MenuArt.toggleOn).getRGB(6, 7)
+        assertEquals(0xffe6bb36.toInt(), selected, "Selected gold remains a center-only adaptation")
+        assertEquals(
+            0xff388228.toInt(),
+            on,
+            "Existing green feedback stays calibrated after raw decoding",
+        )
         fun channel(p: Int, shift: Int) = p shr shift and 255
         assertTrue(
             channel(selected, 16) > channel(selected, 8) &&

@@ -71,14 +71,13 @@ internal object SettingsRenderer {
         val frameWidth = c.width - 1
         surface(
             c,
-            UiRect(0, 0, frameWidth, 27),
+            UiRect(3, 9, frameWidth - 6, 27),
             MenuArt.v4HeaderTall,
             MenuArt.v4HeaderTallEdge,
             MenuArt.v4Header,
             MenuArt.v4HeaderEdge,
             popup,
         )
-        c.fill(UiRect(0, 27, frameWidth, 9), MenuArt.v4Header, MenuArt.v4HeaderEdge, popup)
         surface(
             c,
             UiRect(0, 36, frameWidth, 27),
@@ -102,23 +101,27 @@ internal object SettingsRenderer {
             cards.indices.map { SettingsLayout.cardBounds(it, pageMetrics) }.toMutableList()
         if (ui.tab == SettingsMenu.Tab.REGION) occupied += UiRect(12, 99, 332, 144)
         popup?.let { occupied += it }
-        fillOutside(c, UiRect(0, 99, frameWidth, height - 99), occupied)
+        fillOutside(c, UiRect(0, 99, frameWidth, height - 108), occupied)
         c.fill(
-            UiRect(0, 0, frameWidth, 9),
+            UiRect(9, 0, frameWidth - 18, 9),
             MenuArt.v4CompactFrameTop,
-            MenuArt.v4FrameFillEdge,
+            MenuArt.v4InventoryTopEdge,
             popup,
         )
         c.fill(
-            UiRect(0, height - 9, frameWidth, 9),
+            UiRect(9, height - 9, frameWidth - 18, 9),
             MenuArt.v4CompactFrameBottom,
-            MenuArt.v4FrameFillEdge,
+            MenuArt.v4InventoryBottomEdge,
             popup,
         )
-        for (y in 0 until height step 9) {
+        for (y in 9 until height - 9 step 9) {
             c.art(MenuArt.v4CompactFrameLeft, 0, y)
             c.art(MenuArt.v4CompactFrameRight, c.width - 4, y)
         }
+        c.art(MenuArt.v4InventoryTopLeft, 0, 0)
+        c.art(MenuArt.v4InventoryTopRight, frameWidth - 9, 0)
+        c.art(MenuArt.v4InventoryBottomLeft, 0, height - 9)
+        c.art(MenuArt.v4InventoryBottomRight, frameWidth - 9, height - 9)
         val title = text(SettingsMessage.SETTINGS_TITLE)
         c.centeredLabel(title, UiRect(3, 9, c.width - 7, 27), NamedTextColor.WHITE, bold = true)
         c.art(MenuArt.v4Close, c.width - 31, 9)

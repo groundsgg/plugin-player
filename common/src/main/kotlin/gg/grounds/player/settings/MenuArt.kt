@@ -323,6 +323,13 @@ internal object MenuArt {
     val toggleOn = sprite("v4_vanilla_toggle_on", 28, 14)
     val toggleOff = sprite("v4_vanilla_toggle_off", 28, 14)
 
+    val v4InventoryTopLeft = sprite("v4_inventory_top_left", 9, 9)
+    val v4InventoryTopRight = sprite("v4_inventory_top_right", 9, 9)
+    val v4InventoryBottomLeft = sprite("v4_inventory_bottom_left", 9, 9)
+    val v4InventoryBottomRight = sprite("v4_inventory_bottom_right", 9, 9)
+    val v4InventoryTopEdge = sprite("v4_frame_top_edge", 1, 9)
+    val v4InventoryBottomEdge = sprite("v4_frame_bottom_edge", 1, 9)
+
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {
             sprite("map3_${continent.code}_picked", it.w + 2, it.h + 2)

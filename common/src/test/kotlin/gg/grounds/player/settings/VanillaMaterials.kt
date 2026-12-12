@@ -24,6 +24,29 @@ internal object VanillaMaterials {
             VanillaFonts.clientEntry(if (path.startsWith("assets/")) path else TEXTURES + path)
                 .inputStream()
                 .use(ImageIO::read)
+                .let { image ->
+                    // Mojang grayscale PNG samples are already GUI color values. ImageIO's
+                    // CS_GRAY getRGB applies a transfer conversion (139 becomes195).
+                    if (image.colorModel.colorSpace.type != java.awt.color.ColorSpace.TYPE_GRAY)
+                        image
+                    else
+                        BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB)
+                            .apply {
+                                require(image.colorModel.getComponentSize(0) == 8)
+                                for (y in 0 until height) for (x in 0 until width) {
+                                    val gray = image.raster.getSample(x, y, 0)
+                                    val alpha =
+                                        if (image.colorModel.hasAlpha())
+                                            image.raster.getSample(x, y, 1)
+                                        else 255
+                                    setRGB(
+                                        x,
+                                        y,
+                                        (alpha shl 24) or (gray shl 16) or (gray shl 8) or gray,
+                                    )
+                                }
+                            }
+                }
         }
 
     /** Exact native pixels, with only declared crops and the neutral GUI-button background mask. */
@@ -93,6 +116,22 @@ internal object VanillaMaterials {
                     at(y, h, image.height, top, bottom),
                 ),
             )
+        }
+    }
+
+    /** Native 22px beacon control: one-pixel bevel, no mcmeta; repeat only its flat center. */
+    fun containerButton(w: Int, h: Int, selected: Boolean = false): BufferedImage {
+        val image =
+            texture("gui/sprites/container/beacon/button${if (selected) "_selected" else ""}.png")
+        require(image.width == 22 && image.height == 22 && w >= 2 && h >= 2)
+        fun at(v: Int, size: Int) =
+            when (v) {
+                0 -> 0
+                size - 1 -> 21
+                else -> 1 + (v - 1) % 20
+            }
+        return BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until h) for (x in 0 until w) setRGB(x, y, image.getRGB(at(x, w), at(y, h)))
         }
     }
 
