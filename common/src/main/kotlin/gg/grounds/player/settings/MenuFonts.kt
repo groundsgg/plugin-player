@@ -106,6 +106,9 @@ internal object MenuFonts {
     /** Pinned Vanilla advances over [LABEL_RANGE]; the server never needs the client jar. */
     private val advances: Map<Int, Int> by lazy { table("advances.txt") }
 
+    /** Membership in the shipped advances table, including holes inside the supported range. */
+    fun hasGlyph(codePoint: Int): Boolean = advances.containsKey(codePoint)
+
     private val titleAdvances: Map<Int, Int> by lazy { table("title-advances.txt") }
 
     private fun table(name: String): Map<Int, Int> {

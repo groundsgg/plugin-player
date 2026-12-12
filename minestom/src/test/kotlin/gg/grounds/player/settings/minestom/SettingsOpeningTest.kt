@@ -22,10 +22,13 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import net.minestom.server.MinecraftServer
 import net.minestom.server.advancements.AdvancementAction
 import net.minestom.server.codec.Transcoder
 import net.minestom.server.dialog.Dialog
+import net.minestom.server.dialog.DialogBody
 import net.minestom.server.entity.Player
 import net.minestom.server.event.EventDispatcher
 import net.minestom.server.event.EventNode
@@ -266,6 +269,92 @@ class SettingsOpeningTest {
             assertEquals(1, connection.packets.filterIsInstance<CloseWindowPacket>().size)
             assertEquals(2, connection.packets.filterIsInstance<BundlePacket>().size)
             assertFalse(connection.packets.any { it is ClearDialogPacket })
+        }
+    }
+
+    @Test
+    fun `actual header revision closes through ClearDialog while stale header and popup close preserve Notice`() {
+        withModule { _, player, connection, backend ->
+            fun nodes(component: Component): Sequence<Component> =
+                sequenceOf(component) + component.children().asSequence().flatMap { nodes(it) }
+            fun notice() =
+                connection.packets.filterIsInstance<ShowDialogPacket>().last().dialog()
+                    as Dialog.Notice
+            fun action(view: Dialog.Notice, hover: String): Key {
+                val body = (view.metadata().body().single() as DialogBody.PlainMessage).contents()
+                val plain = PlainTextComponentSerializer.plainText()
+                val node =
+                    nodes(body).first {
+                        it.clickEvent() != null &&
+                            (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == hover
+                    }
+                return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
+            }
+            press(player)
+            repeat(2) { assertNotNull(backend.requests.poll(5, TimeUnit.SECONDS)) }
+            backend.release.complete(Unit)
+            await(player) { connection.packets.filterIsInstance<ShowDialogPacket>().size == 2 }
+            val main = notice()
+            val oldHeader = action(main, "Close")
+            assertFalse(oldHeader == dialog.close, "Header must use a body revision token")
+            EventDispatcher.call(PlayerCustomClickEvent(player, action(main, "Language"), null))
+            await(player) { connection.packets.filterIsInstance<ShowDialogPacket>().size == 3 }
+            val popup = notice()
+            EventDispatcher.call(PlayerCustomClickEvent(player, oldHeader, null))
+            assertTrue(connection.packets.none { it is ClearDialogPacket })
+            EventDispatcher.call(PlayerCustomClickEvent(player, action(popup, "Close"), null))
+            await(player) { connection.packets.filterIsInstance<ShowDialogPacket>().size == 4 }
+            assertTrue(
+                connection.packets.none { it is ClearDialogPacket },
+                "Popup X must keep the actual Notice open",
+            )
+            EventDispatcher.call(PlayerCustomClickEvent(player, action(notice(), "Close"), null))
+            assertEquals(
+                1,
+                connection.packets.filterIsInstance<ClearDialogPacket>().size,
+                "Current body X must physically close the client despite afterAction NONE",
+            )
+            press(player)
+            await(player) { connection.packets.filterIsInstance<ShowDialogPacket>().size == 6 }
+            EventDispatcher.call(PlayerCustomClickEvent(player, dialog.close, null))
+            assertEquals(
+                2,
+                connection.packets.filterIsInstance<ClearDialogPacket>().size,
+                "Raw native Done/Escape keeps its close binding",
+            )
+            assertEquals(
+                4,
+                backend.totalRequests.get(),
+                "Body modal actions must not add REST reads",
+            )
+        }
+    }
+
+    @Test
+    fun `actual opening header sends ClearDialog before held snapshots and a later L still opens`() {
+        withModule { _, player, connection, backend ->
+            fun nodes(component: Component): Sequence<Component> =
+                sequenceOf(component) + component.children().asSequence().flatMap { nodes(it) }
+            press(player)
+            repeat(2) { assertNotNull(backend.requests.poll(5, TimeUnit.SECONDS)) }
+            val opening =
+                connection.packets.filterIsInstance<ShowDialogPacket>().single().dialog()
+                    as Dialog.Notice
+            val body = (opening.metadata().body().single() as DialogBody.PlainMessage).contents()
+            val header = nodes(body).first { it.clickEvent() != null }
+            val token = (header.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
+            assertFalse(token == dialog.close, "Opening header has its own revision")
+            EventDispatcher.call(PlayerCustomClickEvent(player, token, null))
+            assertEquals(
+                1,
+                connection.packets.filterIsInstance<ClearDialogPacket>().size,
+                "Body close must physically close the opening Notice despite null ready state",
+            )
+            press(player)
+            backend.release.complete(Unit)
+            await(player) { connection.packets.filterIsInstance<ShowDialogPacket>().size == 3 }
+            assertEquals(4, backend.totalRequests.get())
+            assertEquals(1, connection.packets.filterIsInstance<ClearDialogPacket>().size)
         }
     }
 

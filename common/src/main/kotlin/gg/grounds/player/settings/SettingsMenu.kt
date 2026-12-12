@@ -5,13 +5,19 @@ import gg.grounds.i18n.SystemMessageRenderer
 import gg.grounds.i18n.Translations
 import gg.grounds.player.settings.PlayerSettingsClient.Flag
 import java.util.Locale
+import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.function.Supplier
 import net.kyori.adventure.audience.Audience
+import net.kyori.adventure.audience.ForwardingAudience
+import net.kyori.adventure.identity.Identity
 import net.kyori.adventure.key.Key
+import net.kyori.adventure.pointer.Pointer
+import net.kyori.adventure.pointer.Pointers
 import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
@@ -59,6 +65,27 @@ class SettingsMenu<P : Audience>(
         var uiState = SettingsUiState(Tab.GENERAL)
         var knownLanguage: SettingsLanguage? = null
         var languageSource: SettingsLanguage? = null
+    }
+
+    /** Local per-send locale overlay; all delivery and capability checks keep their real owner. */
+    private class FeedbackAudience(val recipient: Audience, locale: Locale) :
+        ForwardingAudience.Single {
+        private val localized =
+            recipient.pointers().toBuilder().withStatic(Identity.LOCALE, locale).build()
+
+        override fun audience(): Audience = recipient
+
+        override fun pointers(): Pointers = localized
+
+        override fun <T : Any> get(pointer: Pointer<T>): Optional<T> = localized.get(pointer)
+
+        override fun <T : Any> getOrDefault(pointer: Pointer<T>, defaultValue: T?): T? =
+            localized.get(pointer).orElse(defaultValue)
+
+        override fun <T : Any> getOrDefaultFrom(
+            pointer: Pointer<T>,
+            defaultValue: Supplier<out T>,
+        ): T = localized.get(pointer).orElseGet(defaultValue)
     }
 
     private class Read(var tab: Tab, var openingShown: Boolean = false)
@@ -225,7 +252,7 @@ class SettingsMenu<P : Audience>(
             if (result == null) {
                 session.read = null
                 platform.openFailed(player)
-                messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
+                sendFeedback(session, SettingsMessage.SETTINGS_UNAVAILABLE)
                 return@onOwner
             }
             result.whenComplete { state, failure ->
@@ -236,7 +263,7 @@ class SettingsMenu<P : Audience>(
                     if (failure != null) {
                         logger.warn("Failed to load settings (playerId={})", id, failure)
                         platform.openFailed(player)
-                        messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
+                        sendFeedback(session, SettingsMessage.SETTINGS_UNAVAILABLE)
                     } else {
                         state.tab = read.tab
                         session.uiState = SettingsUiState(read.tab)
@@ -293,13 +320,14 @@ class SettingsMenu<P : Audience>(
             val session =
                 sessions[platform.id(player)]?.takeIf { it.player === player } ?: return@onOwner
             if (key == CLOSE) {
-                session.read = null
-                session.state = null
-                tokens.forget(session.tokenOwner)
-                platform.close(player)
+                closeView(session)
                 return@onOwner
             }
             val action = tokens.consume(session.tokenOwner, key) ?: return@onOwner
+            if (action == SettingsRenderer.CLOSE_MENU) {
+                closeView(session)
+                return@onOwner
+            }
             val state = session.state ?: return@onOwner
             // A click on the visible dialog takes precedence over a pending refresh of that dialog.
             session.read = null
@@ -499,6 +527,24 @@ class SettingsMenu<P : Audience>(
         }
     }
 
+    private fun closeView(session: Session<P>) {
+        session.read = null
+        session.state = null
+        tokens.forget(session.tokenOwner)
+        platform.close(session.player)
+    }
+
+    private fun sendFeedback(session: Session<P>, key: SettingsMessage) {
+        val current = platform.language(session.player)
+        val known =
+            if (current == session.languageSource) session.knownLanguage ?: current
+            else current ?: session.knownLanguage
+        val locale =
+            if (known?.stored != null) known.effective
+            else current?.client ?: messages.localeOf(session.player)
+        messages.send(FeedbackAudience(session.player, locale), key)
+    }
+
     fun forget(player: P) {
         sessions.computeIfPresent(platform.id(player)) { _, session ->
             if (session.player !== player) session
@@ -553,7 +599,7 @@ class SettingsMenu<P : Audience>(
     ) {
         val result = requests.submit(session.id, write)
         if (result == null) {
-            messages.send(session.player, SettingsMessage.SETTINGS_SAVE_BUSY)
+            sendFeedback(session, SettingsMessage.SETTINGS_SAVE_BUSY)
             show(session, state)
             return
         }
@@ -571,9 +617,16 @@ class SettingsMenu<P : Audience>(
                     if (setting.latest === change) setting.status = SaveStatus.SAVED
                     afterCommit(committed)
                 } else {
-                    if (setting.latest === change) setting.status = SaveStatus.UNCONFIRMED
+                    if (setting.latest === change) {
+                        setting.status = SaveStatus.UNCONFIRMED
+                        if (session.read == null) {
+                            if (session.state === state)
+                                sendFeedback(session, SettingsMessage.SETTINGS_SAVE_FAILED)
+                            else if (session.state == null)
+                                sendFeedback(session, SettingsMessage.SETTINGS_SAVE_FAILED_CLOSED)
+                        }
+                    }
                     logger.warn("Setting save unconfirmed (playerId={})", session.id, failure)
-                    messages.send(session.player, SettingsMessage.SETTINGS_SAVE_FAILED)
                 }
                 if (session.state === state) show(session, state)
             }
@@ -596,7 +649,7 @@ class SettingsMenu<P : Audience>(
                 else CompletableFuture.failedFuture(CancellationException())
             }
         if (result == null) {
-            messages.send(session.player, SettingsMessage.SETTINGS_SAVE_BUSY)
+            sendFeedback(session, SettingsMessage.SETTINGS_SAVE_BUSY)
             show(session, state)
             return
         }
@@ -639,7 +692,10 @@ class SettingsMenu<P : Audience>(
             if (current == session.languageSource) session.knownLanguage ?: current else current
         val text = textFor(messages, language?.effective ?: messages.localeOf(session.player))
         val canvas = openingLayout(read.tab, text, language?.let { languageIndex(it.stored) })
-        platform.showOpening(session.player, dialog(canvas, { it }, text))
+        platform.showOpening(
+            session.player,
+            dialog(canvas, tokens.revision(session.tokenOwner), text),
+        )
     }
 
     private fun show(session: Session<P>, state: State) {
@@ -690,7 +746,9 @@ class SettingsMenu<P : Audience>(
             Translations.forBundleWithSystemRenderer(
                 "gg.grounds.player.settings.messages",
                 SettingsMenu::class.java.classLoader,
-                SystemMessageRenderer.withLogoReadiness(chatFontReady),
+                SystemMessageRenderer.withLogoReadiness { audience ->
+                    chatFontReady((audience as? FeedbackAudience)?.recipient ?: audience)
+                },
                 prefix = Prefix.category("Settings"),
             )
 
@@ -786,7 +844,9 @@ class SettingsMenu<P : Audience>(
                     text,
                 )
                 .apply {
-                    elements.removeAll { it is Element.Hit }
+                    elements.removeAll {
+                        it is Element.Hit && it.action != SettingsRenderer.CLOSE_MENU
+                    }
                     if (language == null) {
                         val top = SettingsRenderer.metrics.contentTop
                         elements.removeAll { it is Element.Label && it.y >= top }
@@ -815,7 +875,7 @@ class SettingsMenu<P : Audience>(
         ) =
             SettingsDialog(
                 title = Component.text(text(SettingsMessage.SETTINGS_TITLE)),
-                body = canvas.render { action -> if (action == CLOSE) CLOSE else clickKey(action) },
+                body = canvas.render(clickKey),
                 width = canvas.width + BODY_SLACK,
                 done = Component.text(text(SettingsMessage.SETTINGS_DONE)),
                 close = CLOSE,

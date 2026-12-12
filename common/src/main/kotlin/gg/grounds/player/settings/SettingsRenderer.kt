@@ -9,6 +9,7 @@ import net.kyori.adventure.text.format.TextColor
 
 /** Pure local rendering of the six settings pages. Persistence remains in SettingsMenu. */
 internal object SettingsRenderer {
+    val CLOSE_MENU: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/close")
     val OPEN_LANGUAGE: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/language/open")
     val CLOSE_MODAL: Key = Key.key(ClickTokens.NAMESPACE, "menu/settings/modal/close")
 
@@ -130,7 +131,7 @@ internal object SettingsRenderer {
             9,
             18,
             18,
-            Key.key(ClickTokens.NAMESPACE, "menu/close"),
+            CLOSE_MENU,
             Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
         )
         tabs(c, ui.tab, text)

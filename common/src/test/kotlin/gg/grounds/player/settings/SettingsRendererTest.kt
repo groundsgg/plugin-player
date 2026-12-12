@@ -146,7 +146,10 @@ class SettingsRendererTest {
             general.elements.filterIsInstance<Element.Label>(),
             opening.elements.filterIsInstance<Element.Label>(),
         )
-        assertTrue(opening.elements.filterIsInstance<Element.Hit>().isEmpty())
+        assertEquals(
+            listOf(SettingsRenderer.CLOSE_MENU),
+            opening.elements.filterIsInstance<Element.Hit>().map { it.action },
+        )
     }
 
     @Test
@@ -341,6 +344,33 @@ class SettingsRendererTest {
                     it.action == null && it.hover?.let(plain::serialize) == raw
                 }
             )
+        }
+    }
+
+    @Test
+    fun `in range missing external glyphs render safe group and region text with exact original hovers`() {
+        val plain =
+            net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        for (raw in listOf("Raid\u00a0Team", "Raid\u00b8Team", "na\u00a0\u00b8")) {
+            for (tab in listOf(SettingsMenu.Tab.CHAT, SettingsMenu.Tab.REGION)) {
+                val state =
+                    SettingsMenu.State(0, raw, true, true, voiceStatus = VoiceStatus(true, raw))
+                val canvas =
+                    SettingsRenderer.render(
+                        state,
+                        SettingsUiState(tab),
+                        metrics,
+                        texts.getValue("en"),
+                    )
+                val body = canvas.render()
+                val visible = plain.serialize(body)
+                assertFalse('\u00a0' in visible || '\u00b8' in visible)
+                assertTrue(
+                    ClientSim.lines(body).flatten().any { it.hover?.let(plain::serialize) == raw },
+                    "Exact original external value must survive in the rendered hover",
+                )
+                ClientSim.assertWellFormed(canvas)
+            }
         }
     }
 

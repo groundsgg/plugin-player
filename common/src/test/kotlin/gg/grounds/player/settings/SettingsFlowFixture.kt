@@ -5,17 +5,34 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import net.kyori.adventure.audience.Audience
+import net.kyori.adventure.identity.Identity
 import net.kyori.adventure.key.Key
+import net.kyori.adventure.pointer.Pointers
+import net.kyori.adventure.text.Component
 
 /** Real HTTP and rendered revision tokens; held writes make lifecycle races deterministic. */
 internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
-    class Player(val id: UUID = UUID.randomUUID()) : Audience
+    class Player(val id: UUID = UUID.randomUUID()) : Audience {
+        var clientLocale: Locale = Locale.ENGLISH
+        val messages = LinkedBlockingQueue<Component>()
+
+        override fun pointers(): Pointers =
+            Pointers.builder()
+                .withStatic(Identity.UUID, id)
+                .withDynamic(Identity.LOCALE) { clientLocale }
+                .build()
+
+        override fun sendMessage(message: Component) {
+            messages.add(message)
+        }
+    }
 
     var current = Player()
     var platformLanguage: SettingsLanguage? = null
@@ -29,9 +46,13 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
     @Volatile var beforeWrite: (String, String) -> Unit = { _, _ -> }
     @Volatile var hold = false
     @Volatile var loseResponse = false
+    @Volatile var writeStatus: (String, String) -> Int = { _, _ -> 200 }
+    @Volatile var readStatus = 200
+    var chatFontReady = false
+    val readinessRecipients = LinkedBlockingQueue<Audience>()
     @Volatile var beforeRead: (String) -> Unit = {}
     @Volatile var region: String? = null
-    @Volatile var language = "en"
+    @Volatile var language: String? = "en"
     private val executor = Executors.newCachedThreadPool()
     private val server =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
@@ -39,6 +60,7 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
             createContext("/") { exchange ->
                 val path = exchange.requestURI.path
                 requests.add("${exchange.requestMethod} $path")
+                var status = readStatus
                 val body =
                     if (exchange.requestMethod == "PUT") {
                         val raw = exchange.requestBody.reader().readText()
@@ -48,10 +70,12 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
                             release.get(5, TimeUnit.SECONDS)
                         }
                         beforeWrite(path, raw)
+                        status = writeStatus(path, raw)
                         val json = JsonParser.parseString(raw).asJsonObject
                         if (path.endsWith("/region"))
                             region = json["region"].takeUnless { it.isJsonNull }?.asString
-                        if (path.endsWith("/locale")) language = json["locale"].asString
+                        if (path.endsWith("/locale"))
+                            language = json["locale"].takeUnless { it.isJsonNull }?.asString
                         raw
                     } else {
                         val snapshot =
@@ -65,7 +89,7 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
                     return@createContext
                 }
                 val bytes = body.toByteArray()
-                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.sendResponseHeaders(status, bytes.size.toLong())
                 exchange.responseBody.use { it.write(bytes) }
                 exchange.close()
             }
@@ -105,7 +129,10 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
                     Files.writeString(it, "test-workload-token")
                 },
             ),
-            SettingsMenu.messages { false },
+            SettingsMenu.messages {
+                readinessRecipients.add(it)
+                chatFontReady
+            },
         )
 
     fun dialog(): SettingsDialog =

@@ -225,7 +225,18 @@ class SettingsMenuTest {
                         plain.serialize(opening.body)
                 )
                 assertFalse("On - click" in plain.serialize(opening.body))
-                assertTrue(bodyNodes(opening.body).none { it.clickEvent() != null })
+                val openingActions =
+                    bodyNodes(opening.body)
+                        .mapNotNull {
+                            (it.clickEvent()?.payload() as? ClickEvent.Payload.Custom)?.key()
+                        }
+                        .toSet()
+                assertEquals(1, openingActions.size, "Only current opening header X is active")
+                assertEquals(ClientSim.clickAt(opening.body, 330, 15), openingActions.single())
+                assertTrue(
+                    ClientSim.clickAt(opening.body, 230, 117) == null,
+                    "Language and settings remain disabled while opening",
+                )
                 menu.openShortcut(player)
                 assertTrue(
                     platform.openings.isEmpty(),
@@ -250,6 +261,45 @@ class SettingsMenuTest {
     }
 
     @Test
+    fun `current opening header X closes held snapshots before ready state and never reopens`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val reads = LinkedBlockingQueue<String>()
+        withMenu { menu, platform, backend ->
+            backend.beforeResponse = { path ->
+                reads.add(path)
+                release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.openShortcut(player)
+                val opening = platform.openings.takeNext().second
+                repeat(2) { reads.takeNext() }
+                val close =
+                    assertNotNull(
+                        ClientSim.clickAt(opening.body, 330, 15),
+                        "Current opening X must be active",
+                    )
+                assertFalse(close == opening.close, "Opening X must be revision-bound")
+                menu.onClick(player, close)
+                assertEquals(player, platform.closed.takeNext())
+                menu.open(player)
+                release.complete(Unit)
+                platform.shown.takeNext()
+                menu.onClick(player, close)
+                assertTrue(platform.closed.isEmpty(), "Stale opening X cannot close the ready view")
+                assertTrue(platform.shown.isEmpty(), "Closed snapshot completion must not reopen")
+                assertEquals(
+                    2,
+                    reads.size,
+                    "Only explicit reopening starts another pair of snapshots",
+                )
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
+    @Test
     fun `loaded language makes the first General view complete before snapshots arrive`() {
         val player = TestPlayer()
         val release = CompletableFuture<Unit>()
@@ -265,7 +315,18 @@ class SettingsMenuTest {
                 assertTrue("Sprache" in plain.serialize(opening.body))
                 assertTrue("Deutsch" in plain.serialize(opening.body))
                 assertFalse("geladen" in plain.serialize(opening.body))
-                assertTrue(bodyNodes(opening.body).none { it.clickEvent() != null })
+                val openingActions =
+                    bodyNodes(opening.body)
+                        .mapNotNull {
+                            (it.clickEvent()?.payload() as? ClickEvent.Payload.Custom)?.key()
+                        }
+                        .toSet()
+                assertEquals(1, openingActions.size, "Only current opening header X is active")
+                assertEquals(ClientSim.clickAt(opening.body, 330, 15), openingActions.single())
+                assertTrue(
+                    ClientSim.clickAt(opening.body, 230, 117) == null,
+                    "Language and settings remain disabled while opening",
+                )
                 release.complete(Unit)
                 val ready = platform.shown.takeNext().second
                 assertEquals(plain.serialize(opening.title), plain.serialize(ready.title))
@@ -316,7 +377,10 @@ class SettingsMenuTest {
                 val opening = SettingsMenu.openingLayout(SettingsMenu.Tab.GENERAL, text, language)
                 val ready =
                     SettingsMenu.layout(SettingsMenu.State(language, null, true, true), text)
-                assertEquals(ready.elements.filterNot { it is Element.Hit }, opening.elements)
+                assertEquals(
+                    ready.elements.filterNot { it is Element.Hit },
+                    opening.elements.filterNot { it is Element.Hit },
+                )
                 ClientSim.assertWellFormed(opening)
                 ClientSim.assertNoCoveredText(opening)
             }
@@ -348,7 +412,11 @@ class SettingsMenuTest {
                     SettingsMenu.layout(SettingsMenu.State(0, null, true, true, tab = tab), text)
                 assertEquals(ready.width, canvas.width)
                 assertEquals(ready.lineCount, canvas.lineCount)
-                assertTrue(canvas.elements.none { it is Element.Hit })
+                assertEquals(
+                    listOf(SettingsRenderer.CLOSE_MENU),
+                    canvas.elements.filterIsInstance<Element.Hit>().map { it.action },
+                    "Only opening close remains active",
+                )
                 assertTrue(
                     canvas.elements.filterIsInstance<Element.Label>().all {
                         it.x + it.width <= canvas.width
@@ -551,7 +619,10 @@ class SettingsMenuTest {
             assertEquals(player.id to VoicePreferences(false, true), backend.voiceWrites.takeNext())
             assertEquals(player.id to VoicePreferences(true, false), backend.voiceWrites.takeNext())
             assertEquals(VoicePreferences(true, false), reopenSnapshot.get(5, TimeUnit.SECONDS))
-            player.errors.takeNext()
+            assertTrue(
+                player.errors.isEmpty(),
+                "A queued reopening replaces Check value with a fresh snapshot",
+            )
             menu.open(other, SettingsMenu.Tab.CHAT)
             val nextOwner =
                 generateSequence { platform.shown.takeNext() }.first { it.first === other }
@@ -851,14 +922,16 @@ class SettingsMenuTest {
     }
 
     @Test
-    fun `the red header X uses the existing close action and cannot reopen the menu`() {
+    fun `the current red header X has a revision token and closes the actual platform view`() {
         val player = TestPlayer()
         withMenu { menu, platform, _ ->
             menu.open(player)
             val dialog = platform.shown.takeNext().second
-            val x = bodyNodes(dialog.body).first { it.clickEvent() != null }
-            val close = (x.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
-            assertEquals(Key.key("grounds", "menu/close"), close)
+            val close = checkNotNull(ClientSim.clickAt(dialog.body, 330, 15))
+            assertFalse(
+                close == dialog.close,
+                "Drawn header must not share the raw native close key",
+            )
             menu.onClick(player, close)
             assertEquals(player, platform.closed.takeNext())
             assertTrue(platform.shown.isEmpty())

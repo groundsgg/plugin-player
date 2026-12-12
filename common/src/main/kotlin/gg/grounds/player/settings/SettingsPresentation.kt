@@ -154,7 +154,11 @@ internal object SettingsPresentation {
         maxWidth: Int = VALUE_COLUMN_WIDTH,
         tooltipValue: String = raw,
     ): DisplayValue {
-        val points = raw.codePoints().filter { it in MenuFonts.LABEL_RANGE }.toArray()
+        val points =
+            raw.codePoints()
+                .map { if (it == 0x00a0) ' '.code else it }
+                .filter(MenuFonts::hasGlyph)
+                .toArray()
         val filtered = String(points, 0, points.size)
         val result = StringBuilder()
         var width = 0
@@ -166,7 +170,7 @@ internal object SettingsPresentation {
             width += advance
         }
         val value = result.toString()
-        return DisplayValue(value, tooltipValue.takeIf { filtered != raw || value != filtered })
+        return DisplayValue(value, tooltipValue.takeIf { value != tooltipValue })
     }
 
     private const val VALUE_COLUMN_WIDTH = 79

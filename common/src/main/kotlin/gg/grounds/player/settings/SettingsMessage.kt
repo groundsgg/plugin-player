@@ -13,6 +13,7 @@ enum class SettingsMessage(
     SETTINGS_UNAVAILABLE("settings.unavailable", level = SystemLevel.ERROR),
     SETTINGS_SAVE_BUSY("settings.save-busy", level = SystemLevel.ERROR),
     SETTINGS_SAVE_FAILED("settings.save-failed", level = SystemLevel.ERROR),
+    SETTINGS_SAVE_FAILED_CLOSED("settings.save-failed-closed", level = SystemLevel.ERROR),
     SETTINGS_SAVING("settings.menu.saving"),
     SETTINGS_SAVED("settings.menu.saved"),
     SETTINGS_UNCONFIRMED("settings.menu.unconfirmed"),

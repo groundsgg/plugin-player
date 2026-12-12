@@ -13,6 +13,28 @@ class SettingsModalFlowTest {
     private val plain = PlainTextComponentSerializer.plainText()
 
     @Test
+    fun `old actual header X cannot close popup while popup X and native Done retain distinct effects`() {
+        SettingsFlowFixture(temporary).use { f ->
+            val main = f.open()
+            val oldHeader = f.token(main, 330, 15)
+            val popup = f.click(main, 230, SettingsRenderer.metrics.contentTop + 18)
+            f.menu.onClick(f.current, oldHeader)
+            assertTrue(f.closed.isEmpty(), "Old header X must not close the new popup")
+            assertTrue(f.shown.isEmpty())
+            val restored = f.click(popup, 245, 120)
+            assertTrue(f.closed.isEmpty(), "Popup X closes only the popup")
+            val next = f.click(restored, 230, SettingsRenderer.metrics.contentTop + 18)
+            f.menu.onClick(f.current, next.close)
+            assertEquals(
+                f.current,
+                f.closed.poll(5, TimeUnit.SECONDS),
+                "Native Notice close still closes all",
+            )
+            assertTrue(f.shown.isEmpty())
+        }
+    }
+
+    @Test
     fun `opening cancelling and reopening invalidates background and popup revisions`() {
         SettingsFlowFixture(temporary).use { f ->
             val main = f.open()

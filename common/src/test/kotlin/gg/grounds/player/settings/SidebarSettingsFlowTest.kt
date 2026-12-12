@@ -214,10 +214,12 @@ class SidebarSettingsFlowTest {
                 release.countDown()
                 assertEquals(true, backend.writes.poll(5, TimeUnit.SECONDS))
                 var unconfirmed: SettingsDialog? = null
-                repeat(2) {
-                    assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
-                    unconfirmed = platform.dialog()
-                }
+                repeat(2) { unconfirmed = platform.dialog() }
+                assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
+                assertTrue(
+                    player.errors.isEmpty(),
+                    "Only the latest unconfirmed write offers Check value",
+                )
                 assertTrue(platform.visibility.isEmpty())
                 backend.fail = false
                 menu.onClick(player, sidebarClick(checkNotNull(unconfirmed)))
