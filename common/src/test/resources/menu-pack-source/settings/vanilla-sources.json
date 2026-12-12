@@ -3,10 +3,9 @@
   "clientSha1": "e877b6a07acd633fb3bb475002175cec036e7b87",
   "clientUrl": "https://piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar",
   "source": "Mojang Vanilla client textures; Origin Realms is visual reference only",
-  "derivation": "Native1:1 icon crops centered in18px; widgets follow exact official nine_slice metadata. Inventory body crop80,40,9,9; top80,0,9,9; side0/173,30,3,9; bottom last3rows80,163,9,3. Opaque header friends/background_dark crop100,10,9,9. Color transforms preserve source luminance. No vector or smoothed raster.",
+  "derivation": "Native1:1 icon crops centered in18px; widgets follow exact official nine_slice metadata. Inventory body crop80,40,9,9; top80,0,9,9; side0/173,30,3,9; bottom last3rows80,163,9,3. Cards retain unmodified inventory body gray198. Opaque neutral header derives inventory body gray198 to78 using integer tint base198. Color transforms preserve source luminance. No vector or smoothed raster.",
   "entries": {
     "assets/minecraft/textures/gui/container/inventory.png": "c2f850076ad7ebd7a1b27d017fe5f66ac388f54de374de988cb79f86b1d59a65",
-    "assets/minecraft/textures/gui/sprites/friends/background_dark.png": "380160151f20a64ae14c13e7e26f496d7c28f105fa958950fe6c3c1434727ed9",
     "assets/minecraft/textures/gui/sprites/icon/checkmark.png": "06d09162aa3f2145f3c31f817a65cf4ef78eca561d4832fd17a078096afdd3db",
     "assets/minecraft/textures/gui/sprites/icon/invite.png": "b8fffccc180617b40e3a91fd7338358255c61782bb4f9f4aeebb23d70c04392a",
     "assets/minecraft/textures/gui/sprites/icon/language.png": "bcbded8f5ce7117135781b597ea2f05cca5c4f06e2deebf004dc822279a34e82",

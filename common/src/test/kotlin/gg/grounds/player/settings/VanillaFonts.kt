@@ -29,6 +29,10 @@ internal object VanillaFonts {
     private val pinnedClient by lazy { clientJar() }
     private val loaded by lazy { load(pinnedClient) }
 
+    /** Shared verified source, including material provenance tests on a cold cache. */
+    val clientJarPath: Path
+        get() = pinnedClient
+
     fun clientEntry(path: String): ByteArray =
         ZipFile(pinnedClient.toFile()).use { jar ->
             jar.getInputStream(checkNotNull(jar.getEntry(path)) { "Missing client entry $path" })
@@ -159,7 +163,9 @@ internal object VanillaFonts {
             return verified(Path.of(it))
         }
         val cached =
-            Path.of(System.getProperty("user.home"), ".cache", "grounds-menu", "client-26.3.jar")
+            (System.getenv("MENU_CLIENT_CACHE")?.let(Path::of)
+                    ?: Path.of(System.getProperty("user.home"), ".cache", "grounds-menu"))
+                .resolve("client-26.3.jar")
         if (Files.isRegularFile(cached)) return verified(cached)
         Files.createDirectories(cached.parent)
         val partial = cached.resolveSibling("client-26.3.jar.part")

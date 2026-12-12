@@ -18,18 +18,9 @@ internal object SettingsArtwork {
             "map_backdrop" -> body()
             "card",
             "card_tall",
-            "card_long" -> VanillaMaterials.tint(body(), 101, 101, 101)
+            "card_long" -> body()
             "header",
-            "header_tall" ->
-                VanillaMaterials.tile(
-                    "gui/sprites/friends/background_dark.png",
-                    100,
-                    10,
-                    9,
-                    9,
-                    w,
-                    h,
-                )
+            "header_tall" -> VanillaMaterials.tint(body(), 78, 78, 78, 198)
             "frame_top" -> VanillaMaterials.tile("gui/container/inventory.png", 80, 0, 9, 9, w, h)
             "frame_bottom" ->
                 body().apply {

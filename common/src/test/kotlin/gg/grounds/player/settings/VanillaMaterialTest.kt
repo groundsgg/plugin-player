@@ -1,24 +1,29 @@
 package gg.grounds.player.settings
 
 import java.nio.file.Path
-import java.util.zip.ZipFile
 import javax.imageio.ImageIO
 import kotlin.test.*
 import org.junit.jupiter.api.Test
 
 class VanillaMaterialTest {
     private fun source(path: String) =
-        ZipFile(
-                Path.of(
-                        System.getenv("MENU_CLIENT_JAR")
-                            ?: "${System.getProperty("user.home")}/.cache/grounds-menu/client-26.3.jar"
-                    )
-                    .toFile()
-            )
-            .use { jar ->
-                jar.getInputStream(jar.getEntry("assets/minecraft/textures/$path"))
-                    .use(ImageIO::read)
+        VanillaFonts.clientEntry("assets/minecraft/textures/$path").inputStream().use(ImageIO::read)
+
+    @Test
+    fun `menu panels retain original inventory gray and a neutral dark header`() {
+        val inventory = source("gui/container/inventory.png")
+        val nativeGray = inventory.getRGB(80, 40)
+        for (sprite in listOf(MenuArt.v4FrameFillTall, MenuArt.v4CardTall)) {
+            val image = MenuPack.image(sprite)
+            for (y in 0 until image.height) for (x in 0 until image.width) {
+                assertEquals(nativeGray, image.getRGB(x, y), "${sprite.name} at $x,$y")
             }
+        }
+        val header = MenuPack.image(MenuArt.v4HeaderTall)
+        for (y in 0 until header.height) for (x in 0 until header.width) {
+            assertEquals(0xff4e4e4e.toInt(), header.getRGB(x, y), "header at $x,$y")
+        }
+    }
 
     @Test
     fun `button uses exact Vanilla200x20 border3 nine slice pixels`() {
@@ -46,11 +51,7 @@ class VanillaMaterialTest {
                     VanillaMaterials.resource("vanilla-sources.json").toString(Charsets.UTF_8)
                 )
                 .asJsonObject
-        val jar =
-            Path.of(
-                System.getenv("MENU_CLIENT_JAR")
-                    ?: "${System.getProperty("user.home")}/.cache/grounds-menu/client-26.3.jar"
-            )
+        val jar = VanillaFonts.clientJarPath
         fun hash(bytes: ByteArray, kind: String) =
             java.security.MessageDigest.getInstance(kind).digest(bytes).joinToString("") {
                 "%02x".format(it)
