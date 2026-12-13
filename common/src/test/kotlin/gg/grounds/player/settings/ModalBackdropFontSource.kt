@@ -21,7 +21,7 @@ internal object ModalBackdropFontSource {
 
     private fun baseFont(e: Element): Key =
         when (e) {
-            is Element.Art -> ModalBackdropFonts.art(e.y)
+            is Element.Art -> ModalBackdropFonts.art(e.y, e.sprite.font)
             is Element.Label -> ModalBackdropFonts.text(e.role, e.title, e.y)
             else -> error("No font for hits")
         }
@@ -45,6 +45,21 @@ internal object ModalBackdropFontSource {
     fun files(): Map<String, ByteArray> {
         val placements = linkedMapOf<Key, MutableSet<MenuSprite>>()
         val labels = linkedMapOf<Key, Element.Label>()
+        val previous =
+            com.google.gson.JsonParser.parseString(
+                    VanillaMaterials.resource("icons-previous-contract.json")
+                        .toString(Charsets.UTF_8)
+                )
+                .asJsonObject
+        for ((path, contract) in previous.getAsJsonObject("backdrop").entrySet()) {
+            val key =
+                Key.key("grounds", path.removePrefix("assets/grounds/font/").removeSuffix(".json"))
+            placements[key] =
+                contract.asJsonObject
+                    .getAsJsonArray("sprites")
+                    .map { name -> MenuArt.sprites.single { it.name == name.asString } }
+                    .toMutableSet()
+        }
         // Edge80's 32px navigation remains usable while a new compatible pack rolls out first.
         placements[ModalBackdropFonts.art(47)] =
             linkedSetOf(MenuArt.materialTabSquare32, MenuArt.materialTabSquare32Selected)
@@ -84,6 +99,11 @@ internal object ModalBackdropFontSource {
             (label.role?.let { MenuPack.roleFontJson(it, label.y) }
                     ?: MenuPack.textFontJson(label.y))
                 .toByteArray()
+        // Preserve the per-word-centered General heading used by already running clients.
+        result.putIfAbsent(
+            "assets/grounds/font/menu/modal_base_section_89.json",
+            MenuPack.roleFontJson(MenuFonts.Role.SECTION, 89).toByteArray(),
+        )
         return result
     }
 }

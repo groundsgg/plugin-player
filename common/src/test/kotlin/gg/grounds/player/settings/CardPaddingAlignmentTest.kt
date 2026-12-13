@@ -267,7 +267,7 @@ class CardPaddingAlignmentTest {
             assertTrue(abs(field.y + 9.0 - (row.y + (row.height - 5) / 2.0)) <= .5)
             val icon =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.sprite == MenuArt.conceptIcons.getValue("language")
+                    it.sprite == MenuArt.currentIcons.getValue("language")
                 }
             assertTrue(abs(icon.y + 12.0 - (row.y + (row.height - 5) / 2.0)) <= .5)
             ClientSim.assertHitsExact(canvas)

@@ -214,8 +214,9 @@ class RegionTabTest {
                 labels
                     .filter {
                         it.y in
-                            SettingsRenderer.REGION_CARD_TOP + 6 until
-                                SettingsRenderer.REGION_CARD_TOP + 24 && it.x >= 207
+                            SettingsRenderer.REGION_CARD_TOP + 24 until
+                                SettingsRenderer.REGION_CARD_TOP +
+                                    SettingsRenderer.metrics.cardHeight - 5 && it.x >= 207
                     }
                     .sortedBy { it.x }
             assertEquals(2, modes.size)

@@ -71,7 +71,7 @@ class HeaderTabModeRefinementTest {
             assertTrue(abs(button.y + 14.0 - (hit.y + 18.0)) <= .5)
             val icon =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == hit.x + 8 && it.sprite in MenuArt.navigation28Icons.values
+                    it.x == hit.x + 8 && it.sprite in MenuArt.currentNavigationIcons.values
                 }
             assertEquals(20, icon.sprite.width)
             assertEquals(20, icon.sprite.height)

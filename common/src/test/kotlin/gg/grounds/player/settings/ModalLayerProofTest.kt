@@ -45,7 +45,7 @@ class ModalLayerProofTest {
         Key.key(
             "grounds",
             when (e) {
-                is Element.Art -> "menu/modal_base_art_${e.y}"
+                is Element.Art -> ModalBackdropFonts.art(e.y, e.sprite.font).value()
                 is Element.Label -> "menu/modal_base_${e.role?.name?.lowercase() ?: "text"}_${e.y}"
                 else -> error("No font for hits")
             },

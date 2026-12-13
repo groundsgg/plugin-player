@@ -29,7 +29,11 @@ internal object MenuPack {
         for (dy in 0 until MenuFonts.LINE_HEIGHT) {
             put("assets/grounds/font/menu/text_$dy.json", textFontJson(dy).toByteArray())
         }
-        put("assets/grounds/font/menu/art.json", artFontJson().toByteArray())
+        put("assets/grounds/font/menu/art.json", artFontJson(MenuFonts.ART).toByteArray())
+        put(
+            "assets/grounds/font/menu/current_art.json",
+            artFontJson(MenuFonts.CURRENT_ART).toByteArray(),
+        )
         put("assets/grounds/font/menu/title.json", titleFontJson().toByteArray())
         for (role in MenuFonts.Role.entries) for (dy in 0 until 9) put(
             "assets/grounds/font/menu/concept_${role.name.lowercase()}_$dy.json",
@@ -206,19 +210,21 @@ internal object MenuPack {
         }
     }
 
-    private fun artFontJson(): String =
+    private fun artFontJson(font: net.kyori.adventure.key.Key): String =
         providers(
-            MenuArt.sprites.flatMap { sprite ->
-                (0 until MenuFonts.LINE_HEIGHT).map { dy ->
-                    JsonObject().apply {
-                        addProperty("type", "bitmap")
-                        addProperty("file", "grounds:font/menu/${sprite.name}.png")
-                        addProperty("ascent", 7 - dy)
-                        addProperty("height", sprite.height)
-                        add("chars", JsonArray().apply { add(sprite.glyph(dy).toString()) })
+            MenuArt.sprites
+                .filter { it.font == font }
+                .flatMap { sprite ->
+                    (0 until MenuFonts.LINE_HEIGHT).map { dy ->
+                        JsonObject().apply {
+                            addProperty("type", "bitmap")
+                            addProperty("file", "grounds:font/menu/${sprite.name}.png")
+                            addProperty("ascent", 7 - dy)
+                            addProperty("height", sprite.height)
+                            add("chars", JsonArray().apply { add(sprite.glyph(dy).toString()) })
+                        }
                     }
                 }
-            }
         )
 
     private fun providers(providers: List<JsonObject>): String =

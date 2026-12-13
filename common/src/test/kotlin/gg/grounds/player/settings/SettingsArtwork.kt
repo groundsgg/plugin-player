@@ -5,6 +5,45 @@ import java.awt.image.BufferedImage
 /** Actual Vanilla inventory, background and widget pixels, at native pixel scale. */
 internal object SettingsArtwork {
     fun image(sprite: MenuSprite): BufferedImage {
+        if (sprite.font == MenuFonts.CURRENT_ART) return CurrentIconSource.image(sprite)
+        if (sprite == MenuArt.popupSurface) {
+            return BufferedImage(sprite.width, sprite.height, BufferedImage.TYPE_INT_ARGB).apply {
+                val g = createGraphics()
+                fun tile(source: MenuSprite, x: Int, y: Int, width: Int, height: Int) {
+                    val original = image(source)
+                    for (dy in 0 until height step original.height) for (dx in
+                        0 until width step original.width) g.drawImage(
+                        original,
+                        x + dx,
+                        y + dy,
+                        null,
+                    )
+                }
+                tile(MenuArt.materialPopupHeader, 0, 0, width, 27)
+                tile(MenuArt.conceptPopupBody, 0, 27, width, height - 27)
+                tile(MenuArt.materialTop, 9, 0, width - 18, 9)
+                tile(MenuArt.v4CompactFrameBottom, 9, height - 9, width - 18, 9)
+                tile(MenuArt.v4CompactFrameLeft, 0, 9, 3, height - 18)
+                tile(MenuArt.v4CompactFrameRight, width - 3, 9, 3, height - 18)
+                g.dispose()
+                // Replace the alpha cutouts as well as native corner ink. SrcOver would
+                // leave rectangular filler visible behind the transparent outer pixels.
+                for ((corner, x, y) in
+                    listOf(
+                        Triple(MenuArt.materialTopLeft, 0, 0),
+                        Triple(MenuArt.materialTopRight, width - 9, 0),
+                        Triple(MenuArt.v4InventoryBottomLeft, 0, height - 9),
+                        Triple(MenuArt.v4InventoryBottomRight, width - 9, height - 9),
+                    )) {
+                    val pixels = image(corner)
+                    for (cy in 0 until 9) for (cx in 0 until 9) setRGB(
+                        x + cx,
+                        y + cy,
+                        pixels.getRGB(cx, cy),
+                    )
+                }
+            }
+        }
         if (sprite.name.startsWith("v4_padded_card_")) {
             val body =
                 VanillaMaterials.tile(
@@ -133,6 +172,7 @@ internal object SettingsArtwork {
         return when (name) {
             "navigation",
             "concept_map_backdrop",
+            "region_map_backdrop",
             "concept_popup_body",
             "frame_fill",
             "frame_fill_tall",
