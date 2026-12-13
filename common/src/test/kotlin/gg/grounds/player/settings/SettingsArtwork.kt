@@ -61,8 +61,13 @@ internal object SettingsArtwork {
         }
         if (sprite.sourceSize != null)
             return VanillaMaterials.icon(sprite.name.removePrefix("v4_icon_"))
-        if (sprite.name.startsWith("v4_concept_icon_")) {
-            val name = sprite.name.removePrefix("v4_concept_icon_")
+        if (
+            sprite.name.startsWith("v4_concept_icon_") ||
+                sprite.name.startsWith("v4_navigation28_icon_")
+        ) {
+            val compact = sprite.name.startsWith("v4_navigation28_icon_")
+            val name =
+                sprite.name.removePrefix("v4_concept_icon_").removePrefix("v4_navigation28_icon_")
             val source =
                 VanillaMaterials.icon(
                     if (name == "voice_hints") "concept_voice_hints" else name,
@@ -80,10 +85,10 @@ internal object SettingsArtwork {
                 right = maxOf(right, x + 1)
                 bottom = maxOf(bottom, y + 1)
             }
-            val factor = 20.0 / maxOf(right - left, bottom - top)
+            val factor = (if (compact) 18.0 else 20.0) / maxOf(right - left, bottom - top)
             val width = kotlin.math.round((right - left) * factor).toInt()
             val height = kotlin.math.round((bottom - top) * factor).toInt()
-            return BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB).apply {
+            return BufferedImage(sprite.width, sprite.height, BufferedImage.TYPE_INT_ARGB).apply {
                 val g = createGraphics()
                 g.setRenderingHint(
                     java.awt.RenderingHints.KEY_INTERPOLATION,
@@ -91,15 +96,15 @@ internal object SettingsArtwork {
                 )
                 g.drawImage(
                     source.getSubimage(left, top, right - left, bottom - top),
-                    (24 - width) / 2,
-                    (24 - height) / 2,
+                    (sprite.width - width) / 2,
+                    (sprite.height - height) / 2,
                     width,
                     height,
                     null,
                 )
                 g.dispose()
                 // Bitmap-font advances scan nonzero alpha; preserve the declared padded width.
-                setRGB(23, 23, 0x01ffffff)
+                setRGB(sprite.width - 1, sprite.height - 1, 0x01ffffff)
             }
         }
         val w = sprite.width
@@ -293,7 +298,8 @@ internal object SettingsArtwork {
             }
             "tab_selected",
             "tab_short_selected",
-            "tab_square32_selected" -> widget(0xe6bb36)
+            "tab_square32_selected",
+            "tab_square28_selected" -> widget(0xe6bb36)
             "close" ->
                 widget(0xb94646).apply {
                     val source = VanillaMaterials.texture("gui/sprites/widget/cross_button.png")

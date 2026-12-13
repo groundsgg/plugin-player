@@ -63,19 +63,19 @@ class HeaderTabModeRefinementTest {
         for (hit in hits) {
             val button =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == hit.x + 2 && it.y == 47 && it.sprite.width == 32
+                    it.x == hit.x + 4 && it.y == 49 && it.sprite.width == 28
                 }
-            assertEquals(32, button.sprite.height)
+            assertEquals(28, button.sprite.height)
             assertEquals(36, hit.h)
             assertEquals(45, hit.y)
-            assertTrue(abs(button.y + 16.0 - (hit.y + 18.0)) <= .5)
+            assertTrue(abs(button.y + 14.0 - (hit.y + 18.0)) <= .5)
             val icon =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == hit.x + 6 && it.sprite in MenuArt.conceptIcons.values
+                    it.x == hit.x + 8 && it.sprite in MenuArt.navigation28Icons.values
                 }
-            assertEquals(24, icon.sprite.width)
-            assertEquals(24, icon.sprite.height)
-            assertTrue(abs(icon.y + 12.0 - (button.y + 16.0)) <= .5)
+            assertEquals(20, icon.sprite.width)
+            assertEquals(20, icon.sprite.height)
+            assertTrue(abs(icon.y + 10.0 - (button.y + 14.0)) <= .5)
         }
         ClientSim.assertNoCoveredText(canvas)
         ClientSim.assertHitsExact(canvas)

@@ -509,7 +509,7 @@ internal object SettingsRenderer {
 
     private fun tabs(c: BodyCanvas, selected: SettingsMenu.Tab, text: (SettingsMessage) -> String) {
         val width = 36
-        val gap = 9
+        val gap = 5
         val start =
             (c.width -
                 (SettingsMenu.Tab.entries.size * width +
@@ -517,12 +517,12 @@ internal object SettingsRenderer {
         SettingsMenu.Tab.entries.forEachIndexed { index, tab ->
             val x = start + index * (width + gap)
             c.art(
-                if (tab == selected) MenuArt.materialTabSquare32Selected
-                else MenuArt.materialTabSquare32,
-                x + 2,
-                47,
+                if (tab == selected) MenuArt.materialTabSquare28Selected
+                else MenuArt.materialTabSquare28,
+                x + 4,
+                49,
             )
-            c.art(MenuArt.conceptIcons.getValue(tab.name.lowercase()), x + 6, 51)
+            c.art(MenuArt.navigation28Icons.getValue(tab.name.lowercase()), x + 8, 53)
             c.hit(x, 45, width, 36, tab.key, Component.text(text(tab.label)))
         }
     }

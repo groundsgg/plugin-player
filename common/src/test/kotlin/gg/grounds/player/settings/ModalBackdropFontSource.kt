@@ -45,6 +45,17 @@ internal object ModalBackdropFontSource {
     fun files(): Map<String, ByteArray> {
         val placements = linkedMapOf<Key, MutableSet<MenuSprite>>()
         val labels = linkedMapOf<Key, Element.Label>()
+        // Edge80's 32px navigation remains usable while a new compatible pack rolls out first.
+        placements[ModalBackdropFonts.art(47)] =
+            linkedSetOf(MenuArt.materialTabSquare32, MenuArt.materialTabSquare32Selected)
+        placements[ModalBackdropFonts.art(51)] =
+            MenuArt.conceptIcons
+                .filterKeys {
+                    it in setOf("general", "region", "social", "chat", "alerts", "gameplay")
+                }
+                .values
+                .toMutableSet()
+
         for (text in texts.values) for (index in SettingsMenu.LANGUAGES.indices) for (status in
             SettingsMenu.SaveStatus.entries) {
             for (e in base(text, index, status).elements) when (e) {

@@ -394,6 +394,13 @@ internal object MenuArt {
     val materialTabSquare32 = sprite("v4_material_tab_square32", 32, 32)
     val materialTabSquare32Selected = sprite("v4_material_tab_square32_selected", 32, 32)
 
+    val materialTabSquare28 = sprite("v4_material_tab_square28", 28, 28)
+    val materialTabSquare28Selected = sprite("v4_material_tab_square28_selected", 28, 28)
+    val navigation28Icons =
+        listOf("general", "region", "social", "chat", "alerts", "gameplay").associateWith { name ->
+            sprite("v4_navigation28_icon_$name", 20, 20)
+        }
+
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {
             sprite("map3_${continent.code}_picked", it.w + 2, it.h + 2)

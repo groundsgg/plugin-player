@@ -14,6 +14,7 @@ class NativeMaterialGeometryTest {
                 MenuArt.materialTab,
                 MenuArt.materialTabShort,
                 MenuArt.materialTabSquare32,
+                MenuArt.materialTabSquare28,
                 MenuArt.materialLanguage,
                 MenuArt.materialLanguageMedium,
                 MenuArt.materialLanguageWide,
