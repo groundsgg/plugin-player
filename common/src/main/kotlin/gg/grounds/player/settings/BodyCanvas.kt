@@ -280,7 +280,10 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                     out += space(e.x - cursor)
                     out +=
                         Component.text(e.sprite.glyph(if (backdrop) 0 else dy).toString())
-                            .font(if (backdrop) ModalBackdropFonts.art(e.y) else MenuFonts.ART)
+                            .font(
+                                if (backdrop) ModalBackdropFonts.art(e.y, e.sprite.font)
+                                else e.sprite.font
+                            )
                             .color(e.tint)
                             .shadowColor(ShadowColor.none())
                     cursor = e.x + e.sprite.advance

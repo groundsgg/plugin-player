@@ -34,9 +34,13 @@ class ConceptCompositionPreviewTest {
                     "png",
                     out.resolve("$locale-${tab.name.lowercase()}.png").toFile(),
                 )
-                val widths = SettingsMenu.Tab.entries.map { 36 }
+                val navHits =
+                    canvas.elements.filterIsInstance<Element.Hit>().filter { h ->
+                        SettingsMenu.Tab.entries.any { it.key == h.action }
+                    }
+                val navSpan = navHits.maxOf { it.x + it.w } - navHits.minOf { it.x }
                 report +=
-                    "$locale,$tab,${metrics.canvasWidth-1},${metrics.cardWidth},${metrics.cardHeight},${widths.sum()+45},${MenuFonts.roleWidth(text(SettingsMessage.SETTINGS_TITLE),MenuFonts.Role.HEADER)}"
+                    "$locale,$tab,${metrics.canvasWidth-1},${metrics.cardWidth},${metrics.cardHeight},${navSpan-8},${MenuFonts.roleWidth(text(SettingsMessage.SETTINGS_TITLE),MenuFonts.Role.HEADER)}"
             }
             for (selection in SettingsMenu.LANGUAGES.indices) {
                 val selected = SettingsMenu.State(selection, "eu", true, false)

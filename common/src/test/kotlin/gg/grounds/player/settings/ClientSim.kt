@@ -82,9 +82,11 @@ internal object ClientSim {
             }
             .toMap()
 
-    private val spriteByGlyph: Map<Char, Pair<MenuSprite, Int>> =
+    private val spriteByGlyph: Map<Pair<Key, Char>, Pair<MenuSprite, Int>> =
         MenuArt.sprites
-            .flatMap { s -> (0 until MenuFonts.LINE_HEIGHT).map { s.glyph(it) to (s to it) } }
+            .flatMap { s ->
+                (0 until MenuFonts.LINE_HEIGHT).map { (s.font to s.glyph(it)) to (s to it) }
+            }
             .toMap()
 
     private fun role(font: Key?): MenuFonts.Role? =
@@ -134,8 +136,12 @@ internal object ClientSim {
                     val adv =
                         when {
                             c.font() == MenuFonts.SPACE -> spaceAdvance.getValue(ch)
-                            c.font() == MenuFonts.ART || ModalBackdropFonts.isArt(c.font()) ->
-                                spriteByGlyph.getValue(ch).first.advance
+                            c.font() in setOf(MenuFonts.ART, MenuFonts.CURRENT_ART) ||
+                                ModalBackdropFonts.isArt(c.font()) ->
+                                spriteByGlyph
+                                    .getValue(ModalBackdropFonts.sourceArt(c.font())!! to ch)
+                                    .first
+                                    .advance
                             c.font() == MenuFonts.TITLE ||
                                 c.font()?.value()?.startsWith("menu/modal_base_title_") == true ->
                                 MenuFonts.titleWidth(
@@ -179,8 +185,12 @@ internal object ClientSim {
                     when {
                         g.font == MenuFonts.SPACE ->
                             Area(x, top, x + g.advance, top + 9, false, g.click, g.hover)
-                        g.font == MenuFonts.ART || ModalBackdropFonts.isArt(g.font) -> {
-                            val (sprite, normalDy) = spriteByGlyph.getValue(g.ch)
+                        g.font in setOf(MenuFonts.ART, MenuFonts.CURRENT_ART) ||
+                            ModalBackdropFonts.isArt(g.font) -> {
+                            val (sprite, normalDy) =
+                                spriteByGlyph.getValue(
+                                    ModalBackdropFonts.sourceArt(g.font)!! to g.ch
+                                )
                             val dy =
                                 if (ModalBackdropFonts.isArt(g.font))
                                     g.font!!.value().substringAfterLast('_').toInt()

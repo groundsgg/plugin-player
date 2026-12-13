@@ -121,7 +121,7 @@ class ConceptNavigationTest {
         for (tab in tabs) {
             val art =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == tab.x + 6 && it.y == tab.y + 6
+                    it.x == tab.x + 8 && it.y == tab.y + 8
                 }
             val image = MenuPack.image(art.sprite)
             val pixels =
@@ -134,8 +134,8 @@ class ConceptNavigationTest {
             val right = pixels.maxOf { it.first }
             val top = pixels.minOf { it.second }
             val bottom = pixels.maxOf { it.second }
-            assertTrue(kotlin.math.abs(left - (23 - right)) <= 1)
-            assertTrue(kotlin.math.abs(top - (23 - bottom)) <= 1)
+            assertTrue(kotlin.math.abs(left - (19 - right)) <= 1)
+            assertTrue(kotlin.math.abs(top - (19 - bottom)) <= 1)
         }
         val close =
             canvas.elements.filterIsInstance<Element.Art>().single {

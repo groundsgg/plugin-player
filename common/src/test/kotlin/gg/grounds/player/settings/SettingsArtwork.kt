@@ -5,6 +5,45 @@ import java.awt.image.BufferedImage
 /** Actual Vanilla inventory, background and widget pixels, at native pixel scale. */
 internal object SettingsArtwork {
     fun image(sprite: MenuSprite): BufferedImage {
+        if (sprite.font == MenuFonts.CURRENT_ART) return CurrentIconSource.image(sprite)
+        if (sprite == MenuArt.popupSurface) {
+            return BufferedImage(sprite.width, sprite.height, BufferedImage.TYPE_INT_ARGB).apply {
+                val g = createGraphics()
+                fun tile(source: MenuSprite, x: Int, y: Int, width: Int, height: Int) {
+                    val original = image(source)
+                    for (dy in 0 until height step original.height) for (dx in
+                        0 until width step original.width) g.drawImage(
+                        original,
+                        x + dx,
+                        y + dy,
+                        null,
+                    )
+                }
+                tile(MenuArt.materialPopupHeader, 0, 0, width, 27)
+                tile(MenuArt.conceptPopupBody, 0, 27, width, height - 27)
+                tile(MenuArt.materialTop, 9, 0, width - 18, 9)
+                tile(MenuArt.v4CompactFrameBottom, 9, height - 9, width - 18, 9)
+                tile(MenuArt.v4CompactFrameLeft, 0, 9, 3, height - 18)
+                tile(MenuArt.v4CompactFrameRight, width - 3, 9, 3, height - 18)
+                g.dispose()
+                // Replace the alpha cutouts as well as native corner ink. SrcOver would
+                // leave rectangular filler visible behind the transparent outer pixels.
+                for ((corner, x, y) in
+                    listOf(
+                        Triple(MenuArt.materialTopLeft, 0, 0),
+                        Triple(MenuArt.materialTopRight, width - 9, 0),
+                        Triple(MenuArt.v4InventoryBottomLeft, 0, height - 9),
+                        Triple(MenuArt.v4InventoryBottomRight, width - 9, height - 9),
+                    )) {
+                    val pixels = image(corner)
+                    for (cy in 0 until 9) for (cx in 0 until 9) setRGB(
+                        x + cx,
+                        y + cy,
+                        pixels.getRGB(cx, cy),
+                    )
+                }
+            }
+        }
         if (sprite.name.startsWith("v4_padded_card_")) {
             val body =
                 VanillaMaterials.tile(
@@ -61,8 +100,13 @@ internal object SettingsArtwork {
         }
         if (sprite.sourceSize != null)
             return VanillaMaterials.icon(sprite.name.removePrefix("v4_icon_"))
-        if (sprite.name.startsWith("v4_concept_icon_")) {
-            val name = sprite.name.removePrefix("v4_concept_icon_")
+        if (
+            sprite.name.startsWith("v4_concept_icon_") ||
+                sprite.name.startsWith("v4_navigation28_icon_")
+        ) {
+            val compact = sprite.name.startsWith("v4_navigation28_icon_")
+            val name =
+                sprite.name.removePrefix("v4_concept_icon_").removePrefix("v4_navigation28_icon_")
             val source =
                 VanillaMaterials.icon(
                     if (name == "voice_hints") "concept_voice_hints" else name,
@@ -80,10 +124,10 @@ internal object SettingsArtwork {
                 right = maxOf(right, x + 1)
                 bottom = maxOf(bottom, y + 1)
             }
-            val factor = 20.0 / maxOf(right - left, bottom - top)
+            val factor = (if (compact) 18.0 else 20.0) / maxOf(right - left, bottom - top)
             val width = kotlin.math.round((right - left) * factor).toInt()
             val height = kotlin.math.round((bottom - top) * factor).toInt()
-            return BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB).apply {
+            return BufferedImage(sprite.width, sprite.height, BufferedImage.TYPE_INT_ARGB).apply {
                 val g = createGraphics()
                 g.setRenderingHint(
                     java.awt.RenderingHints.KEY_INTERPOLATION,
@@ -91,15 +135,15 @@ internal object SettingsArtwork {
                 )
                 g.drawImage(
                     source.getSubimage(left, top, right - left, bottom - top),
-                    (24 - width) / 2,
-                    (24 - height) / 2,
+                    (sprite.width - width) / 2,
+                    (sprite.height - height) / 2,
                     width,
                     height,
                     null,
                 )
                 g.dispose()
                 // Bitmap-font advances scan nonzero alpha; preserve the declared padded width.
-                setRGB(23, 23, 0x01ffffff)
+                setRGB(sprite.width - 1, sprite.height - 1, 0x01ffffff)
             }
         }
         val w = sprite.width
@@ -128,6 +172,7 @@ internal object SettingsArtwork {
         return when (name) {
             "navigation",
             "concept_map_backdrop",
+            "region_map_backdrop",
             "concept_popup_body",
             "frame_fill",
             "frame_fill_tall",
@@ -293,7 +338,8 @@ internal object SettingsArtwork {
             }
             "tab_selected",
             "tab_short_selected",
-            "tab_square32_selected" -> widget(0xe6bb36)
+            "tab_square32_selected",
+            "tab_square28_selected" -> widget(0xe6bb36)
             "close" ->
                 widget(0xb94646).apply {
                     val source = VanillaMaterials.texture("gui/sprites/widget/cross_button.png")

@@ -1,8 +1,8 @@
 package gg.grounds.player.settings
 
 /**
- * A bitmap in the [MenuFonts.ART] font. Each sprite is registered nine times, one glyph per 0..8 px
- * drop inside its line, so it can be placed at any pixel height.
+ * A bitmap in its [font]. Each sprite is registered nine times, one glyph per 0..8 px drop inside
+ * its line, so it can be placed at any pixel height.
  *
  * Only the shape lives here. The pixels are drawn by the test-side `MenuPack` and shipped in the
  * grounds-global PackSet, so [index] and the size must match the pack; `MenuPackTest` pins both.
@@ -14,6 +14,8 @@ internal class MenuSprite(
     val height: Int,
     val sourceSize: Int? = null,
     val inkWidth: Int = width,
+    val font: net.kyori.adventure.key.Key = MenuFonts.ART,
+    private val glyphIndex: Int = index,
 ) {
     /**
      * How far the client moves the cursor after this glyph: rightmost opaque column + 1, plus 1 px
@@ -25,7 +27,7 @@ internal class MenuSprite(
 
     fun glyph(dy: Int): Char {
         require(dy in 0 until MenuFonts.LINE_HEIGHT)
-        return (0xE000 + index * 16 + dy).toChar()
+        return (0xE000 + glyphIndex * 16 + dy).toChar()
     }
 }
 
@@ -393,6 +395,38 @@ internal object MenuArt {
 
     val materialTabSquare32 = sprite("v4_material_tab_square32", 32, 32)
     val materialTabSquare32Selected = sprite("v4_material_tab_square32_selected", 32, 32)
+
+    val materialTabSquare28 = sprite("v4_material_tab_square28", 28, 28)
+    val materialTabSquare28Selected = sprite("v4_material_tab_square28_selected", 28, 28)
+    val navigation28Icons =
+        listOf("general", "region", "social", "chat", "alerts", "gameplay").associateWith { name ->
+            sprite("v4_navigation28_icon_$name", 20, 20)
+        }
+
+    val regionMapBackdrop = sprite("v4_region_map_backdrop", 9, 153)
+    val regionMapBackdropEdge = sprite("v4_region_map_backdrop_edge", 1, 153)
+
+    val popupSurface = sprite("v4_popup_surface", 234, 207)
+
+    // A separate font keeps the complete published ART namespace and its reserved range intact.
+    val currentIcons =
+        v4Icons.keys.associateWith { name -> currentSprite("v4_current_icon_$name", 24, 24) }
+    val currentNavigationIcons =
+        navigation28Icons.keys.associateWith { name ->
+            currentSprite("v4_current_nav_$name", 20, 20)
+        }
+    val currentPopupLanguage = currentSprite("v4_current_popup_language", 18, 18)
+
+    private fun currentSprite(name: String, width: Int, height: Int): MenuSprite =
+        MenuSprite(
+                name,
+                all.size,
+                width,
+                height,
+                font = MenuFonts.CURRENT_ART,
+                glyphIndex = all.count { it.font == MenuFonts.CURRENT_ART },
+            )
+            .also { all += it }
 
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {

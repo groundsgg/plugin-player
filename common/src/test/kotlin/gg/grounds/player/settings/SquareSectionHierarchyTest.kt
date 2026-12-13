@@ -34,14 +34,14 @@ class SquareSectionHierarchyTest {
         for (hit in hits) {
             val art =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x in hit.x..hit.x + 2 &&
+                    it.x in hit.x..hit.x + 4 &&
                         it.y in hit.y..hit.y + 4 &&
                         it.sprite.width in 27..36
                 }
-            assertEquals(32, art.sprite.width)
-            assertEquals(32, art.sprite.height)
+            assertEquals(28, art.sprite.width)
+            assertEquals(28, art.sprite.height)
             if (hit.action == SettingsMenu.Tab.GENERAL.key) {
-                val pixel = MenuPack.image(art.sprite).getRGB(16, 16)
+                val pixel = MenuPack.image(art.sprite).getRGB(14, 14)
                 assertTrue(
                     (pixel shr 16 and 255) > 190 && (pixel and 255) < 100,
                     "Selected material stays gold",
@@ -49,11 +49,11 @@ class SquareSectionHierarchyTest {
             }
             assertEquals(36, hit.w)
             assertEquals(36, hit.h)
-            assertEquals(hit.x + 18.0, art.x + 16.0)
-            assertEquals(hit.y + 18.0, art.y + 16.0)
+            assertEquals(hit.x + 18.0, art.x + 14.0)
+            assertEquals(hit.y + 18.0, art.y + 14.0)
             val icon =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == hit.x + 6 && it.y == hit.y + 6
+                    it.x == hit.x + 8 && it.y == hit.y + 8
                 }
             assertEquals(4, icon.x - art.x)
             assertEquals(4, icon.y - art.y)

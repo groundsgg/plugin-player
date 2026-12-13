@@ -59,7 +59,10 @@ class SettingsRendererTest {
             assertTrue(
                 art.single { it.sprite == MenuArt.materialClose }.x >= heading.x + heading.width + 9
             )
-            assertEquals(6, art.count { it.y == 51 && it.sprite in MenuArt.conceptIcons.values })
+            assertEquals(
+                6,
+                art.count { it.y == 53 && it.sprite in MenuArt.currentNavigationIcons.values },
+            )
             assertEquals(tab == SettingsMenu.Tab.REGION, art.any { it.sprite == MenuArt.iconHand })
             assertFalse(art.any { it.sprite == MenuArt.divider })
             for (switch in

@@ -28,6 +28,7 @@ internal object MenuFonts {
 
     val SPACE: Key = Key.key("grounds", "menu/space")
     val ART: Key = Key.key("grounds", "menu/art")
+    val CURRENT_ART: Key = Key.key("grounds", "menu/current_art")
 
     /**
      * Vanilla's Latin bitmap glyphs at twice their provider size, for headings. ASCII reaches 16 px
