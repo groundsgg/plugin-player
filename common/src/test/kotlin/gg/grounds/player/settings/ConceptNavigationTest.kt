@@ -101,7 +101,7 @@ class ConceptNavigationTest {
     }
 
     @Test
-    fun `square tabs keep deliberate header and heading gaps and centered native ink`() {
+    fun `tab grid rows keep deliberate gaps and centered native icon ink`() {
         val canvas =
             SettingsRenderer.render(
                 SettingsMenu.State(2, "eu", true, false),
@@ -141,7 +141,7 @@ class ConceptNavigationTest {
             canvas.elements.filterIsInstance<Element.Art>().single {
                 it.sprite == MenuArt.materialClose
             }
-        assertTrue(kotlin.math.abs((close.y * 2 + close.sprite.height) - (3 + 34)) <= 1)
+        assertTrue(kotlin.math.abs((close.y * 2 + close.sprite.height) - (3 + 35)) <= 1)
     }
 
     @Test
@@ -222,7 +222,7 @@ class ConceptNavigationTest {
     }
 
     @Test
-    fun `switch tracks and value starts share one reserved column across both states`() {
+    fun `switch tracks stay fixed while value ink shares the right edge across states`() {
         for (text in texts.values) {
             val positions = mutableSetOf<Pair<Int, Int>>()
             val reserved =
@@ -253,11 +253,12 @@ class ConceptNavigationTest {
                     }) {
                     val label =
                         canvas.elements.filterIsInstance<Element.Label>().single {
-                            it.x == switch.x + 34 && it.y in switch.y - 3..switch.y + 14
+                            it.x > switch.x + 28 && it.y in switch.y - 3..switch.y + 14 && it.bold
                         }
-                    positions += switch.x to label.x
-                    assertTrue(label.x + label.width <= 369)
-                    assertEquals(369 - reserved, label.x)
+                    val ink = MenuFonts.inkBounds(label.text, true)
+                    positions += switch.x to (label.x + ink.x + ink.width)
+                    assertEquals(369, label.x + ink.x + ink.width)
+                    assertEquals(369 - reserved - 6 - 28, switch.x)
                 }
             }
             assertEquals(1, positions.size)
@@ -279,7 +280,10 @@ class ConceptNavigationTest {
                     it.text == text(SettingsMessage.SETTINGS_PREVIEW_LABEL)
                 }
             assertEquals(2, previews.size)
-            for (label in previews) assertEquals(369, label.x + label.width)
+            for (label in previews) assertEquals(
+                369,
+                label.x + MenuFonts.inkBounds(label.text).let { it.x + it.width },
+            )
         }
     }
 }

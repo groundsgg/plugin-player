@@ -1127,6 +1127,7 @@ class SettingsMenuTest {
                     messages,
                     voiceChat = { voice(platform) },
                 )
+                .also { it.feedbackScheduler = ControlledFeedbackScheduler() }
                 .use { menu -> test(menu, platform, backend) }
         }
     }

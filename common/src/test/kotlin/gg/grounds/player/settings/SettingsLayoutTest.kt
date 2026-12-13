@@ -17,7 +17,7 @@ class SettingsLayoutTest {
             assertTrue(bounds.all { it.y % 9 == 0 && it.height % 9 == 0 })
             val columns = (0 until count).map { SettingsLayout.columns(it, metrics) }
             assertTrue(columns.all { it.control.y % 9 == 0 && it.control.height % 9 == 0 })
-            assertTrue(columns.all { it.control.height == 27 })
+            assertTrue(columns.all { it.control.height == metrics.cardHeight })
             val firstColumns = columns.first()
             assertTrue(firstColumns.icon.x + firstColumns.icon.width < firstColumns.text.x)
             assertTrue(firstColumns.text.x + firstColumns.text.width <= firstColumns.control.x)

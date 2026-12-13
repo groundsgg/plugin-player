@@ -35,6 +35,7 @@ internal object MenuPack {
             "assets/grounds/font/menu/concept_${role.name.lowercase()}_$dy.json",
             roleFontJson(role, dy).toByteArray(),
         )
+        putAll(modalBackdropFonts)
         for (sprite in MenuArt.sprites) put(texturePath(sprite), png(image(sprite)))
         for (shader in listOf("gui.vsh", "gui.fsh")) {
             val path = "assets/minecraft/shaders/core/$shader"
@@ -117,6 +118,10 @@ internal object MenuPack {
                 }
         )
 
+    private val modalBackdropFonts: Map<String, ByteArray> by lazy {
+        ModalBackdropFontSource.files()
+    }
+
     fun texturePath(sprite: MenuSprite) = "assets/grounds/textures/font/menu/${sprite.name}.png"
 
     private fun spaceFontJson(): String {
@@ -141,7 +146,7 @@ internal object MenuPack {
      * (the rest becomes U+0000, which the client skips), which keeps the nine copies small while
      * every label glyph still resolves to the provider vanilla would pick.
      */
-    private fun textFontJson(dy: Int): String =
+    internal fun textFontJson(dy: Int): String =
         providers(
             listOf(
                 JsonObject().apply {
@@ -163,7 +168,7 @@ internal object MenuPack {
                     }
         )
 
-    private fun roleFontJson(role: MenuFonts.Role, dy: Int): String =
+    internal fun roleFontJson(role: MenuFonts.Role, dy: Int): String =
         providers(
             listOf(
                 JsonObject().apply {

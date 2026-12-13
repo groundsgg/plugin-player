@@ -62,14 +62,10 @@ class RegionTabTest {
             val labels = choosing.elements.filterIsInstance<Element.Label>()
             assertEquals(
                 text(SettingsMessage.REGION_CHOOSE_CONTINENT),
-                labels
-                    .single {
-                        it.y == 90 && it.text == text(SettingsMessage.REGION_CHOOSE_CONTINENT)
-                    }
-                    .text,
+                labels.single { it.text == text(SettingsMessage.REGION_CHOOSE_CONTINENT) }.text,
                 "Manual selection must replace the map instruction in the same row",
             )
-            assertTrue(labels.filter { it.y == 90 }.all { it.x + it.width <= 375 })
+            assertTrue(labels.filter { it.y in 81..107 }.all { it.x + it.width <= 375 })
             val hits = choosing.elements.filterIsInstance<Element.Hit>()
             assertTrue(hits.any { it.action == RegionTab.AUTOMATIC })
             assertEquals(
@@ -226,7 +222,10 @@ class RegionTabTest {
             modes.forEachIndexed { index, label ->
                 assertTrue(label.x >= 207 + index * 81)
                 assertTrue(label.x + label.width <= 207 + (index + 1) * 81)
-                assertTrue(label.y + 8 <= SettingsRenderer.REGION_CARD_TOP + 22)
+                assertTrue(
+                    label.y + 8 <=
+                        SettingsRenderer.REGION_CARD_TOP + SettingsRenderer.metrics.cardHeight - 5
+                )
             }
             assertTrue(modes[0].x + modes[0].width <= modes[1].x)
             assertTrue(modes[1].x + modes[1].width <= 375)
@@ -247,12 +246,24 @@ class RegionTabTest {
                 c.elements.filterIsInstance<Element.Label>().single {
                     it.text == text(SettingsMessage.REGION_MENU_HINT)
                 }
-            assertEquals(90, hint.y, language)
+            assertTrue(
+                kotlin.math.abs(
+                    hint.y + MenuFonts.inkBounds(hint.text).let { it.y + it.height / 2.0 } - 94.5
+                ) <= .5,
+                language,
+            )
             val heading =
                 c.elements.filterIsInstance<Element.Label>().single {
                     it.text == text(SettingsMessage.REGION_MENU_TITLE)
                 }
-            assertEquals(heading.y, hint.y)
+            assertTrue(
+                kotlin.math.abs(
+                    heading.y +
+                        MenuFonts.roleInk(heading.text, MenuFonts.Role.SECTION, true).let {
+                            it.y + it.height / 2.0
+                        } - 94.5
+                ) <= .5
+            )
             assertTrue(heading.x + heading.width + 9 <= hint.x)
             assertTrue(hint.x >= SettingsMenu.X + 12)
             assertTrue(hint.x + hint.width <= 375)

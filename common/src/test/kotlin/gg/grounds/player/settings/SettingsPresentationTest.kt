@@ -97,7 +97,7 @@ class SettingsPresentationTest {
                     }
             }
         val metrics = SettingsLayout.measure(localized)
-        assertEquals(36, metrics.cardHeight)
+        assertEquals(54, metrics.cardHeight)
         assertEquals(0, metrics.cardHeight % 9)
         assertEquals(
             metrics.cardHeight,
@@ -105,6 +105,6 @@ class SettingsPresentationTest {
         )
         val columns = SettingsLayout.columns(0, metrics)
         assertEquals(238, columns.text.width)
-        assertEquals(50, columns.value.width)
+        assertEquals(96, columns.value.width)
     }
 }

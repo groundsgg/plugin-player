@@ -127,11 +127,12 @@ class SidebarSettingsFlowTest {
         val token = temporary.resolve("token")
         Files.writeString(token, "test-workload-token")
         return SettingsMenu(
-            platform,
-            PlayerSettingsClient(backend.url, backend.url, token),
-            SettingsMenu.messages { false },
-            onSidebarSaved = { _, enabled -> platform.visibility.add(enabled) },
-        )
+                platform,
+                PlayerSettingsClient(backend.url, backend.url, token),
+                SettingsMenu.messages { false },
+                onSidebarSaved = { _, enabled -> platform.visibility.add(enabled) },
+            )
+            .also { it.feedbackScheduler = ControlledFeedbackScheduler() }
     }
 
     @Test

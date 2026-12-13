@@ -91,7 +91,7 @@ class SettingsRendererTest {
                 )
             }
             assertEquals(372, metrics.cardWidth)
-            assertEquals(36, metrics.cardHeight)
+            assertEquals(54, metrics.cardHeight)
             assertTrue(
                 canvas.elements
                     .filterIsInstance<Element.Hit>()
@@ -173,7 +173,8 @@ class SettingsRendererTest {
             val art = canvas.elements.filterIsInstance<Element.Art>()
             val fills =
                 art.filter {
-                    it.sprite.name.startsWith("v4_aligned_navigation") ||
+                    it.sprite.name.startsWith("v4_padded_card_") ||
+                        it.sprite.name.startsWith("v4_aligned_navigation") ||
                         it.sprite.name.startsWith("v4_concept_card") ||
                         it.sprite.name.startsWith("v4_concept_map_backdrop") ||
                         it.sprite.name.startsWith("v4_frame_") ||
@@ -256,7 +257,8 @@ class SettingsRendererTest {
             )
         val surfaces =
             canvas.elements.filterIsInstance<Element.Art>().filter {
-                it.sprite.name.startsWith("v4_aligned_navigation") ||
+                it.sprite.name.startsWith("v4_padded_card_") ||
+                    it.sprite.name.startsWith("v4_aligned_navigation") ||
                     it.sprite.name.startsWith("v4_frame_fill") ||
                     it.sprite.name.startsWith("v4_card") ||
                     it.sprite.name.startsWith("v4_compact_card") ||
@@ -279,6 +281,7 @@ class SettingsRendererTest {
                     } || y >= canvas.lineCount * 9 - 9
                 )
         }
+        val originalLabels = canvas.elements.filterIsInstance<Element.Label>().map { it.color }
         canvas.tintBase(
             net.kyori.adventure.text.format.TextColor.color(0x888888),
             net.kyori.adventure.text.format.TextColor.color(0x666666),
@@ -287,7 +290,12 @@ class SettingsRendererTest {
             canvas.elements.filterIsInstance<Element.Art>().all { it.tint.value() == 0x888888 }
         )
         assertTrue(
-            canvas.elements.filterIsInstance<Element.Label>().all { it.color.value() == 0x666666 }
+            canvas.elements.filterIsInstance<Element.Label>().zip(originalLabels).all {
+                (label, original) ->
+                label.color.red() == original.red() * 102 / 255 &&
+                    label.color.green() == original.green() * 102 / 255 &&
+                    label.color.blue() == original.blue() * 102 / 255
+            }
         )
     }
 
@@ -419,8 +427,8 @@ class SettingsRendererTest {
             assertTrue(
                 canvas.elements
                     .filterIsInstance<Element.Label>()
-                    .filter { it.y == 90 }
-                    .all { it.color.value() == 0x666666 }
+                    .filter { it.role == MenuFonts.Role.SECTION }
+                    .all { it.color.value() == 0x080808 }
             )
         }
     }

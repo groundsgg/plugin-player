@@ -53,6 +53,13 @@ class SettingsMenu<P : Audience>(
 ) : AutoCloseable {
     private val logger = LoggerFactory.getLogger(SettingsMenu::class.java)
 
+    /** Internal injection point; existing public constructor signatures remain unchanged. */
+    internal var feedbackScheduler: SettingsFeedbackScheduler = ExecutorSettingsFeedbackScheduler()
+        set(value) {
+            field.close()
+            field = value
+        }
+
     private val requests = PlayerSettingsWorkQueue()
     private val tokens = ClickTokens()
     private val sessions = ConcurrentHashMap<UUID, Session<P>>()
@@ -104,6 +111,8 @@ class SettingsMenu<P : Audience>(
         var revision = 0L
         var latest: Change<T>? = null
         var status = SaveStatus.IDLE
+        var feedbackGeneration = 0L
+        var feedbackTask: AutoCloseable? = null
         val pending = ArrayDeque<Change<T>>()
         val value: T
             get() =
@@ -228,7 +237,10 @@ class SettingsMenu<P : Audience>(
                 sessions.compute(id) { _, prior ->
                     if (prior?.player === player) prior
                     else {
-                        prior?.let { tokens.forget(it.tokenOwner) }
+                        prior?.let {
+                            cancelFeedback(it.state)
+                            tokens.forget(it.tokenOwner)
+                        }
                         Session(player, id)
                     }
                 } ?: return@onOwner
@@ -528,6 +540,7 @@ class SettingsMenu<P : Audience>(
     }
 
     private fun closeView(session: Session<P>) {
+        cancelFeedback(session.state)
         session.read = null
         session.state = null
         tokens.forget(session.tokenOwner)
@@ -549,6 +562,7 @@ class SettingsMenu<P : Audience>(
         sessions.computeIfPresent(platform.id(player)) { _, session ->
             if (session.player !== player) session
             else {
+                cancelFeedback(session.state)
                 tokens.forget(session.tokenOwner)
                 null
             }
@@ -557,9 +571,13 @@ class SettingsMenu<P : Audience>(
 
     override fun close() {
         closed = true
-        sessions.values.forEach { tokens.forget(it.tokenOwner) }
+        sessions.values.forEach {
+            cancelFeedback(it.state)
+            tokens.forget(it.tokenOwner)
+        }
         sessions.clear()
         requests.close()
+        feedbackScheduler.close()
     }
 
     private fun registered(session: Session<P>): Boolean =
@@ -603,6 +621,7 @@ class SettingsMenu<P : Audience>(
             show(session, state)
             return
         }
+        invalidateFeedback(setting)
         val change = Change(value)
         setting.pending.addLast(change)
         setting.latest = change
@@ -616,6 +635,8 @@ class SettingsMenu<P : Audience>(
                     setting.confirmed = value
                     if (setting.latest === change) setting.status = SaveStatus.SAVED
                     afterCommit(committed)
+                    if (setting.latest === change && session.state === state)
+                        scheduleSavedFeedback(session, state, setting, change)
                 } else {
                     if (setting.latest === change) {
                         setting.status = SaveStatus.UNCONFIRMED
@@ -631,6 +652,49 @@ class SettingsMenu<P : Audience>(
                 if (session.state === state) show(session, state)
             }
         }
+    }
+
+    private fun invalidateFeedback(setting: Setting<*>) {
+        setting.feedbackGeneration++
+        setting.feedbackTask?.close()
+        setting.feedbackTask = null
+    }
+
+    private fun cancelFeedback(state: State?) {
+        if (state == null) return
+        (listOf(state.language, state.region, state.partyVoice, state.voiceHints) +
+                state.flags.values)
+            .forEach(::invalidateFeedback)
+    }
+
+    private fun <T> scheduleSavedFeedback(
+        session: Session<P>,
+        state: State,
+        setting: Setting<T>,
+        change: Change<T>,
+    ) {
+        invalidateFeedback(setting)
+        val generation = setting.feedbackGeneration
+        val revision = setting.revision
+        setting.feedbackTask =
+            feedbackScheduler.schedule(2000) {
+                onSession(session) {
+                    if (
+                        session.state !== state ||
+                            setting.feedbackGeneration != generation ||
+                            setting.revision != revision ||
+                            setting.latest !== change ||
+                            setting.status != SaveStatus.SAVED ||
+                            setting.pending.isNotEmpty()
+                    )
+                        return@onSession
+                    setting.feedbackTask = null
+                    setting.status = SaveStatus.IDLE
+                    // Tab/modal revisions do not own persistence feedback. Redraw only the current
+                    // UI.
+                    if (session.read == null) show(session, state)
+                }
+            }
     }
 
     /** An explicit check shares the player's FIFO lane but never submits a write. */

@@ -6,7 +6,7 @@ internal data class SettingsCardColumns(
     val icon: UiRect,
     val text: UiRect,
     val value: UiRect,
-    /** Grid-aligned 28×27 hitbox; center the visible 28×14 switch inside it. */
+    /** Grid-aligned hitbox spanning the card pitch; visible controls center on its face. */
     val control: UiRect,
 )
 
@@ -22,6 +22,11 @@ internal data class MenuMetrics(
 internal object SettingsLayout {
     private const val CARD_X = 6
     private const val BASE_CARD_HEIGHT = 36
+    const val FACE_GAP = 5
+    const val TEXT_PADDING = 5
+    const val TEXT_LINE_GAP = 2
+    const val RIGHT_INSET = 9
+    const val READ_ONLY_WIDTH = 96
     private const val CARD_GAP = 0
     private const val CONTENT_TOP = 108
     private const val CANVAS_WIDTH = 384
@@ -32,20 +37,76 @@ internal object SettingsLayout {
      */
     fun measure(texts: Map<String, (SettingsMessage) -> String>): MenuMetrics {
         val cards = SettingsMenu.Tab.entries.flatMap(SettingsPresentation::cards)
-        val lines =
+        val inkHeight =
             texts.values.maxOfOrNull { text ->
                 cards.maxOf { card ->
-                    wrappedLines(text(card.title), textWidth(card), true) +
-                        wrappedLines(
-                            text(SettingsPresentation.compactHint(card)),
-                            textWidth(card),
-                            role = MenuFonts.Role.HINT,
+                    val widths =
+                        if (card is SettingsCard.LanguageChoice)
+                            SettingsMenu.LANGUAGES.indices.map { index ->
+                                372 - 37 - SettingsRenderer.languageField(index, text).width - 18
+                            }
+                        else listOf(textWidth(card))
+                    val titles =
+                        if (card.title == SettingsMessage.SETTINGS_REGION) {
+                            (listOf<String?>(null) + WorldMap.Continent.entries.map { it.code })
+                                .map { code ->
+                                    text(card.title) + ": " + SettingsMenu.regionName(code, text)
+                                }
+                        } else listOf(text(card.title))
+                    val hints =
+                        listOf(
+                            SettingsPresentation.compactHint(card),
+                            SettingsMessage.SETTINGS_SAVING,
+                            SettingsMessage.SETTINGS_SAVED,
+                            SettingsMessage.SETTINGS_CHECK_VALUE,
+                            SettingsMessage.SETTINGS_CHECKING,
                         )
+                    widths.maxOf { width ->
+                        titles.maxOf { title ->
+                            hints.maxOf { hint ->
+                                textBlock(
+                                        SettingsRenderer.wrap(
+                                            title,
+                                            width,
+                                            true,
+                                            MenuFonts.Role.LABEL,
+                                        ),
+                                        SettingsRenderer.wrap(
+                                            text(hint).replace("…", "..."),
+                                            width,
+                                            role = MenuFonts.Role.HINT,
+                                        ),
+                                    )
+                                    .height
+                            }
+                        }
+                    }
                 }
-            } ?: 2
-        val height = maxOf(BASE_CARD_HEIGHT, 9 + lines * MenuFonts.LINE_HEIGHT)
-        // Long-copy cards use two safe text rows per opaque 27px background band.
-        val sharedHeight = if (height > 45) ((lines + 1) / 2) * 27 else roundToGrid(height)
+            } ?: 0
+        val valueHeight =
+            texts.values.maxOfOrNull { text ->
+                listOf(
+                        SettingsMessage.SETTINGS_VOICE_COMPACT_UNAVAILABLE,
+                        SettingsMessage.SETTINGS_VOICE_COMPACT_DISCONNECTED,
+                        SettingsMessage.SETTINGS_VOICE_NEARBY,
+                        SettingsMessage.SETTINGS_PREVIEW_LABEL,
+                    )
+                    .maxOf { key ->
+                        textBlock(
+                                SettingsRenderer.wrap(
+                                        text(key),
+                                        READ_ONLY_WIDTH,
+                                        role = MenuFonts.Role.HINT,
+                                    )
+                                    .map { TextLine(it) }
+                            )
+                            .height
+                    }
+            } ?: 0
+        val sharedHeight =
+            roundToGrid(
+                maxOf(BASE_CARD_HEIGHT, maxOf(inkHeight, valueHeight) + TEXT_PADDING * 2 + FACE_GAP)
+            )
         return MenuMetrics(372, sharedHeight, CARD_GAP, CONTENT_TOP, CANVAS_WIDTH)
     }
 
@@ -62,16 +123,16 @@ internal object SettingsLayout {
     fun columns(index: Int, metrics: MenuMetrics): SettingsCardColumns {
         val card = cardBounds(index, metrics)
         return SettingsCardColumns(
-            icon = UiRect(card.x + 8, card.y + (card.height - 5 - 24) / 2, 24, 24),
+            icon = UiRect(card.x + 8, card.y + (card.height - FACE_GAP - 24) / 2, 24, 24),
             text = UiRect(card.x + 37, card.y, TEXT_COLUMN_WIDTH, card.height),
-            value = UiRect(card.x + 271, card.y, 50, card.height),
-            control =
+            value =
                 UiRect(
-                    card.x + metrics.cardWidth - 93,
-                    snapToGrid(card.y + (card.height - 27) / 2),
-                    28,
-                    27,
+                    card.x + card.width - RIGHT_INSET - READ_ONLY_WIDTH,
+                    card.y,
+                    READ_ONLY_WIDTH,
+                    card.height,
                 ),
+            control = UiRect(card.x + metrics.cardWidth - 93, card.y, 28, card.height),
         )
     }
 
@@ -87,35 +148,45 @@ internal object SettingsLayout {
         when {
             card is SettingsCard.LanguageChoice -> 224
             card.title == SettingsMessage.SETTINGS_REGION -> 155
+            card is SettingsCard.Preview || card is SettingsCard.VoiceStatus -> 224
             else -> TEXT_COLUMN_WIDTH
         }
 
-    private fun wrappedLines(
-        value: String,
-        widthLimit: Int,
-        bold: Boolean = false,
-        role: MenuFonts.Role = MenuFonts.Role.LABEL,
-    ): Int {
-        if (value.isBlank()) return 1
-        var lineWidth = 0
-        var lines = 1
-        for (word in value.split(Regex("\\s+"))) {
-            val width = MenuFonts.roleWidth(word, role, bold)
-            if (lineWidth > 0 && lineWidth + (if (bold) 5 else 4) + width > widthLimit) {
-                lines++
-                lineWidth = width
-            } else {
-                lineWidth += (if (lineWidth == 0) 0 else if (bold) 5 else 4) + width
-            }
-        }
-        return lines
+    internal data class TextLine(
+        val text: String,
+        val role: MenuFonts.Role? = null,
+        val bold: Boolean = false,
+    ) {
+        val ink: UiRect
+            get() =
+                role?.let { MenuFonts.roleInk(text, it, bold) } ?: MenuFonts.inkBounds(text, bold)
     }
 
-    private fun safeTextWidth(value: String, bold: Boolean): Int =
-        runCatching { MenuFonts.textWidth(value, bold) }
-            .getOrElse { value.codePointCount(0, value.length) * 8 }
+    internal data class TextBlock(
+        val lines: List<TextLine>,
+        val offsets: List<Int>,
+        val height: Int,
+    )
 
-    private fun snapToGrid(value: Int): Int = ((value + 4) / 9) * 9
+    internal fun textBlock(titles: List<String>, hints: List<String>): TextBlock =
+        textBlock(
+            titles.map { TextLine(it, MenuFonts.Role.LABEL, true) } +
+                hints.map { TextLine(it, MenuFonts.Role.HINT) }
+        )
+
+    internal fun textBlock(lines: List<TextLine>): TextBlock {
+        var bottom = 0
+        val offsets =
+            lines.mapIndexed { index, line ->
+                if (index > 0) bottom += TEXT_LINE_GAP
+                val y = bottom - line.ink.y
+                bottom += line.ink.height
+                y
+            }
+        return TextBlock(lines, offsets, bottom)
+    }
+
+    internal fun face(bounds: UiRect): UiRect = bounds.copy(height = bounds.height - FACE_GAP)
 
     private fun roundToGrid(value: Int): Int = ((value + 8) / 9) * 9
 }

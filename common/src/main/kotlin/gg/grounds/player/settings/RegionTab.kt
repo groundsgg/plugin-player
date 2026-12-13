@@ -132,7 +132,8 @@ internal object RegionTab {
         pieces.forEachIndexed { index, sprite -> c.art(sprite, x + index * 122, y) }
         val hintX = c.width - 9 - MenuFonts.textWidth(hint)
         c.art(MenuArt.iconHand, hintX - 12, hintY)
-        c.label(hint, hintX, hintY, DARK, shadow = false)
+        val hintInk = MenuFonts.inkBounds(hint)
+        c.label(hint, hintX, hintY + (9 - hintInk.height) / 2 - hintInk.y, DARK, shadow = false)
         // Output rows are native 9px hit bands; their inverse source interval uses exactly
         // the composite bitmap's 332x132 ->366x146 transform (including its 1px sea border).
         for (dy in 0 until 146 step 9) {

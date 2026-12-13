@@ -19,6 +19,9 @@ import net.kyori.adventure.text.Component
 
 /** Real HTTP and rendered revision tokens; held writes make lifecycle races deterministic. */
 internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
+    val feedbackScheduler = ControlledFeedbackScheduler()
+    var dispatchHandler: ((() -> Unit) -> Unit)? = null
+
     class Player(val id: UUID = UUID.randomUUID()) : Audience {
         var clientLocale: Locale = Locale.ENGLISH
         val messages = LinkedBlockingQueue<Component>()
@@ -97,43 +100,46 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
         }
     val menu =
         SettingsMenu(
-            object : SettingsPlatform<Player> {
-                override fun id(player: Player) = player.id
+                object : SettingsPlatform<Player> {
+                    override fun id(player: Player) = player.id
 
-                override fun language(player: Player) = platformLanguage
+                    override fun language(player: Player) = platformLanguage
 
-                override fun isCurrent(player: Player) = player === current
+                    override fun isCurrent(player: Player) = player === current
 
-                override fun dispatch(player: Player, action: () -> Unit) = action()
+                    override fun dispatch(player: Player, action: () -> Unit) {
+                        dispatchHandler?.invoke(action) ?: action()
+                    }
 
-                override fun show(player: Player, dialog: SettingsDialog) {
-                    shown.add(dialog)
-                }
+                    override fun show(player: Player, dialog: SettingsDialog) {
+                        shown.add(dialog)
+                    }
 
-                override fun close(player: Player) {
-                    closed.add(player)
-                }
+                    override fun close(player: Player) {
+                        closed.add(player)
+                    }
 
-                override fun sendPluginMessage(
-                    player: Player,
-                    channel: String,
-                    message: ByteArray,
-                ) {
-                    notifications.add(player)
-                }
-            },
-            PlayerSettingsClient(
-                "http://127.0.0.1:${server.address.port}",
-                "http://127.0.0.1:${server.address.port}",
-                temporary.resolve("flow-token").also {
-                    Files.writeString(it, "test-workload-token")
+                    override fun sendPluginMessage(
+                        player: Player,
+                        channel: String,
+                        message: ByteArray,
+                    ) {
+                        notifications.add(player)
+                    }
                 },
-            ),
-            SettingsMenu.messages {
-                readinessRecipients.add(it)
-                chatFontReady
-            },
-        )
+                PlayerSettingsClient(
+                    "http://127.0.0.1:${server.address.port}",
+                    "http://127.0.0.1:${server.address.port}",
+                    temporary.resolve("flow-token").also {
+                        Files.writeString(it, "test-workload-token")
+                    },
+                ),
+                SettingsMenu.messages {
+                    readinessRecipients.add(it)
+                    chatFontReady
+                },
+            )
+            .also { it.feedbackScheduler = feedbackScheduler }
 
     fun dialog(): SettingsDialog =
         checkNotNull(shown.poll(5, TimeUnit.SECONDS)) { "Missing dialog" }

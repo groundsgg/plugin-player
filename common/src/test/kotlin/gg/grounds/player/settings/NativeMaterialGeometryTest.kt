@@ -12,6 +12,8 @@ class NativeMaterialGeometryTest {
         for (sprite in
             listOf(
                 MenuArt.materialTab,
+                MenuArt.materialTabShort,
+                MenuArt.materialTabSquare32,
                 MenuArt.materialLanguage,
                 MenuArt.materialLanguageMedium,
                 MenuArt.materialLanguageWide,
@@ -91,7 +93,7 @@ class NativeMaterialGeometryTest {
                     canvas.visualElements().filterIsInstance<Element.Art>().single {
                         it.sprite == MenuArt.materialClose && (modal == null || it.y >= p.y)
                     }
-                val target = if (modal == null) 18.5 else p.y + 14.0
+                val target = if (modal == null) 19.0 else p.y + 14.0
                 assertTrue(abs(close.y + 9.0 - target) <= .5)
                 val action =
                     if (modal == null) SettingsRenderer.CLOSE_MENU else SettingsRenderer.CLOSE_MODAL

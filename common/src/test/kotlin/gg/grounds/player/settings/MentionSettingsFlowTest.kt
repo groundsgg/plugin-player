@@ -125,10 +125,11 @@ class MentionSettingsFlowTest {
         val token = temporary.resolve("token")
         Files.writeString(token, "test-workload-token")
         return SettingsMenu(
-            platform,
-            PlayerSettingsClient(backend.url, backend.url, token),
-            SettingsMenu.messages { false },
-        )
+                platform,
+                PlayerSettingsClient(backend.url, backend.url, token),
+                SettingsMenu.messages { false },
+            )
+            .also { it.feedbackScheduler = ControlledFeedbackScheduler() }
     }
 
     @Test

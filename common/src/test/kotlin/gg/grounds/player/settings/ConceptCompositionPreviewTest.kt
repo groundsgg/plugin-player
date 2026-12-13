@@ -80,24 +80,15 @@ class ConceptCompositionPreviewTest {
         val result = BufferedImage(canvas.width, canvas.lineCount * 9, BufferedImage.TYPE_INT_ARGB)
         val g = result.createGraphics()
         val textures = VanillaFonts.providers.associate { it.file to VanillaFonts.texture(it) }
-        for (line in 0 until canvas.lineCount) {
+        for (layer in canvas.visualLayers()) for (line in 0 until canvas.lineCount) {
             for (element in
-                canvas
-                    .visualElements()
+                layer
                     .filter { it.y / 9 == line }
                     .sortedBy { if (it is Element.Art) 0 else 1 }) when (element) {
                 is Element.Art ->
                     g.drawImage(
                         MenuPack.image(element.sprite).let { image ->
-                            if (element.tint.value() == 0xffffff) image
-                            else
-                                VanillaMaterials.tint(
-                                    image,
-                                    element.tint.red(),
-                                    element.tint.green(),
-                                    element.tint.blue(),
-                                    255,
-                                )
+                            multiplyPixels(image, element.tint)
                         },
                         element.x,
                         element.y,
@@ -136,6 +127,23 @@ class ConceptCompositionPreviewTest {
                             val y =
                                 element.y +
                                     kotlin.math.floor((7 - provider.ascent) * scale + .5).toInt()
+                            if (element.shadow) {
+                                val shadow =
+                                    BufferedImage(
+                                        cellWidth,
+                                        cellHeight,
+                                        BufferedImage.TYPE_INT_ARGB,
+                                    )
+                                val color =
+                                    ((element.color.red() / 4) shl 16) or
+                                        ((element.color.green() / 4) shl 8) or
+                                        (element.color.blue() / 4)
+                                for (gy in 0 until cellHeight) for (gx in 0 until cellWidth) shadow
+                                    .setRGB(gx, gy, (tinted.getRGB(gx, gy) and -0x1000000) or color)
+                                g.drawImage(shadow, x + 1, y + 1, glyphWidth, glyphHeight, null)
+                                if (element.bold)
+                                    g.drawImage(shadow, x + 2, y + 1, glyphWidth, glyphHeight, null)
+                            }
                             g.drawImage(tinted, x, y, glyphWidth, glyphHeight, null)
                             if (element.bold)
                                 g.drawImage(tinted, x + 1, y, glyphWidth, glyphHeight, null)
@@ -154,4 +162,22 @@ class ConceptCompositionPreviewTest {
         g.dispose()
         return result
     }
+
+    private fun multiplyPixels(
+        source: BufferedImage,
+        tint: net.kyori.adventure.text.format.TextColor,
+    ): BufferedImage =
+        BufferedImage(source.width, source.height, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until height) for (x in 0 until width) {
+                val p = source.getRGB(x, y)
+                setRGB(
+                    x,
+                    y,
+                    (if (p ushr 24 < 26) 0 else p and -0x1000000) or
+                        (((p shr 16 and 255) * tint.red() / 255) shl 16) or
+                        (((p shr 8 and 255) * tint.green() / 255) shl 8) or
+                        ((p and 255) * tint.blue() / 255),
+                )
+            }
+        }
 }

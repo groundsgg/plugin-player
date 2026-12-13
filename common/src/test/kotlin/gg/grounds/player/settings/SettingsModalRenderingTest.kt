@@ -9,16 +9,16 @@ import net.kyori.adventure.key.Key
 
 class SettingsModalRenderingTest {
     @Test
-    fun `modal masks accented title ink extending above its anchor line`() {
+    fun `modal retains complete accented backdrop ink before foreground painting`() {
         val canvas = BodyCanvas(240, 72)
         canvas.label("Région", 60, 27, title = true)
         canvas.modal(50, 18, 140, 9) { label("Popup", 55, 18) }
         val text = ClientSim.lines(canvas.render()).flatten().joinToString("") { it.ch.toString() }
-        assertFalse("Région" in text)
+        assertTrue("Région" in text)
     }
 
     @Test
-    fun `modal masks background text and emits only popup hits within its bounds`() {
+    fun `modal paints complete backdrop first and emits only popup hits within its bounds`() {
         val backgroundAction = Key.key("grounds", "settings/background")
         val leftAction = Key.key("grounds", "settings/popup/left")
         val rightAction = Key.key("grounds", "settings/popup/right")
@@ -35,17 +35,17 @@ class SettingsModalRenderingTest {
 
         val renderedText =
             ClientSim.lines(canvas.render()).flatten().joinToString("") { it.ch.toString() }
-        assertFalse(
+        assertTrue(
             "BACKGROUND_TEXT" in renderedText,
-            "Occluded background text must not be emitted",
+            "Complete backdrop must survive partial overlaps",
         )
-        assertFalse(
+        assertTrue(
             "CROSS_LINE_TEXT" in renderedText,
-            "A label starting above the popup must be omitted too",
+            "Cross-line glyphs belong to the first painter pass",
         )
-        assertFalse(
+        assertTrue(
             MenuArt.row.glyph(0).toString() in renderedText,
-            "Occluded art must not be emitted",
+            "Source artwork remains complete behind foreground pixels",
         )
         assertTrue("Popup" in renderedText)
         assertEquals(leftAction, ClientSim.clickAt(canvas, 88, 36), "popup left edge")
@@ -78,7 +78,7 @@ class SettingsModalRenderingTest {
     }
 
     @Test
-    fun `modal masks default text shadows and title shadows at their right edge`() {
+    fun `modal retains complete backdrop text and shadow geometry at its right edge`() {
         val canvas = BodyCanvas(240, 54)
         val normal = "normal"
         val title = "TITLE"
@@ -90,8 +90,8 @@ class SettingsModalRenderingTest {
 
         val emitted =
             ClientSim.lines(canvas.render()).flatten().joinToString("") { it.ch.toString() }
-        assertFalse(normal in emitted, "The one-pixel normal-text shadow must be masked")
-        assertFalse(title in emitted, "The one-pixel title shadow must be masked")
+        assertTrue(normal in emitted, "Backdrop text is retained for pixel-level occlusion")
+        assertTrue(title in emitted, "Backdrop title is retained for pixel-level occlusion")
         assertTrue("Popup" in emitted)
     }
 
@@ -108,7 +108,7 @@ class SettingsModalRenderingTest {
     }
 
     @Test
-    fun `popup art and title remain visible above masked background visuals`() {
+    fun `popup art and title draw after complete backdrop visuals`() {
         val canvas = BodyCanvas(240, 54)
         canvas.label("background title", 100, 0, title = true)
         canvas.modal(90, 9, 120, 27) {
@@ -118,7 +118,7 @@ class SettingsModalRenderingTest {
 
         val rendered = canvas.render()
         val glyphs = ClientSim.lines(rendered).flatten().map { it.ch }.toSet()
-        assertFalse('b' in glyphs && 'a' in glyphs && 'c' in glyphs && 'k' in glyphs)
+        assertTrue('b' in glyphs && 'a' in glyphs && 'c' in glyphs && 'k' in glyphs)
         assertTrue('P' in glyphs)
         assertTrue(MenuArt.row.glyph(0) in glyphs)
     }

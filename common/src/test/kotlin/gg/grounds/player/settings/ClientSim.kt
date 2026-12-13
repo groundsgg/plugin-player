@@ -89,7 +89,8 @@ internal object ClientSim {
 
     private fun role(font: Key?): MenuFonts.Role? =
         MenuFonts.Role.entries.firstOrNull {
-            font?.value()?.startsWith("menu/concept_${it.name.lowercase()}_") == true
+            font?.value()?.startsWith("menu/concept_${it.name.lowercase()}_") == true ||
+                font?.value()?.startsWith("menu/modal_base_${it.name.lowercase()}_") == true
         }
 
     /** Independent bitmap-width scan at the new provider height, as in BitmapProvider. */
@@ -131,10 +132,12 @@ internal object ClientSim {
                         continue
                     }
                     val adv =
-                        when (c.font()) {
-                            MenuFonts.SPACE -> spaceAdvance.getValue(ch)
-                            MenuFonts.ART -> spriteByGlyph.getValue(ch).first.advance
-                            MenuFonts.TITLE ->
+                        when {
+                            c.font() == MenuFonts.SPACE -> spaceAdvance.getValue(ch)
+                            c.font() == MenuFonts.ART || ModalBackdropFonts.isArt(c.font()) ->
+                                spriteByGlyph.getValue(ch).first.advance
+                            c.font() == MenuFonts.TITLE ||
+                                c.font()?.value()?.startsWith("menu/modal_base_title_") == true ->
                                 MenuFonts.titleWidth(
                                     ch.toString(),
                                     c.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE,
@@ -176,8 +179,12 @@ internal object ClientSim {
                     when {
                         g.font == MenuFonts.SPACE ->
                             Area(x, top, x + g.advance, top + 9, false, g.click, g.hover)
-                        g.font == MenuFonts.ART -> {
-                            val (sprite, dy) = spriteByGlyph.getValue(g.ch)
+                        g.font == MenuFonts.ART || ModalBackdropFonts.isArt(g.font) -> {
+                            val (sprite, normalDy) = spriteByGlyph.getValue(g.ch)
+                            val dy =
+                                if (ModalBackdropFonts.isArt(g.font))
+                                    g.font!!.value().substringAfterLast('_').toInt()
+                                else normalDy
                             Area(
                                 x,
                                 top + dy,

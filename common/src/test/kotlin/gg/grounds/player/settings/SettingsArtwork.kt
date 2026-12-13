@@ -5,6 +5,25 @@ import java.awt.image.BufferedImage
 /** Actual Vanilla inventory, background and widget pixels, at native pixel scale. */
 internal object SettingsArtwork {
     fun image(sprite: MenuSprite): BufferedImage {
+        if (sprite.name.startsWith("v4_padded_card_")) {
+            val body =
+                VanillaMaterials.tile(
+                    "gui/container/inventory.png",
+                    80,
+                    40,
+                    9,
+                    9,
+                    sprite.width,
+                    sprite.height,
+                )
+            val face = VanillaMaterials.tint(body, 175, 175, 175, 198)
+            for (y in
+                0 until
+                    sprite.height -
+                        (if ("band" in sprite.name) 0 else SettingsLayout.FACE_GAP)) for (x in
+                0 until sprite.width) body.setRGB(x, y, face.getRGB(x, y))
+            return body
+        }
         if (sprite.name.startsWith("v4_material_")) return material(sprite)
         if (sprite.name.startsWith("v4_concept_map_") && !sprite.name.contains("backdrop")) {
             val parts = sprite.name.removePrefix("v4_concept_map_").split('_')
@@ -272,7 +291,9 @@ internal object SettingsArtwork {
                 }
                 source
             }
-            "tab_selected" -> widget(0xe6bb36)
+            "tab_selected",
+            "tab_short_selected",
+            "tab_square32_selected" -> widget(0xe6bb36)
             "close" ->
                 widget(0xb94646).apply {
                     val source = VanillaMaterials.texture("gui/sprites/widget/cross_button.png")

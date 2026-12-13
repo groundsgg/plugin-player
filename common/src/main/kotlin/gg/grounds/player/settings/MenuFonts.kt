@@ -44,6 +44,7 @@ internal object MenuFonts {
         HEADER(12),
         LABEL(9),
         HINT(8),
+        SECTION(10),
     }
 
     fun roleFont(role: Role, dy: Int): Key =

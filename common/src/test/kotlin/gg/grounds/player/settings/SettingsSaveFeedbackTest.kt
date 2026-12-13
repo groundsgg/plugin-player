@@ -232,7 +232,7 @@ class SettingsSaveFeedbackTest {
                     SettingsRenderer.metrics,
                     text,
                 )
-            assertEquals(36, SettingsRenderer.metrics.cardHeight)
+            assertEquals(54, SettingsRenderer.metrics.cardHeight)
             ClientSim.assertWellFormed(canvas)
             ClientSim.assertNoCoveredText(canvas)
             ClientSim.assertHitsExact(canvas)

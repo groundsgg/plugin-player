@@ -380,6 +380,20 @@ internal object MenuArt {
     val materialPopupOption = sprite("v4_material_popup_option", 190, 18)
     val materialPopupSelected = sprite("v4_material_popup_selected", 190, 18)
 
+    val paddedCards =
+        (36..252 step 9).associateWith { height ->
+            sprite("v4_padded_card_$height", 9, height) to
+                sprite("v4_padded_card_${height}_edge", 1, height)
+        }
+    val paddedCardBand = sprite("v4_padded_card_band", 9, 9)
+    val paddedCardBandEdge = sprite("v4_padded_card_band_edge", 1, 9)
+
+    val materialTabShort = sprite("v4_material_tab_short", 36, 27)
+    val materialTabShortSelected = sprite("v4_material_tab_short_selected", 36, 27)
+
+    val materialTabSquare32 = sprite("v4_material_tab_square32", 32, 32)
+    val materialTabSquare32Selected = sprite("v4_material_tab_square32_selected", 32, 32)
+
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {
             sprite("map3_${continent.code}_picked", it.w + 2, it.h + 2)

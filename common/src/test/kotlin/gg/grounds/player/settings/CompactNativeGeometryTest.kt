@@ -48,7 +48,7 @@ class CompactNativeGeometryTest {
         )
         assertEquals(0 to 8, ClientSim.textBounds('A'))
         assertEquals(-3 to 9, ClientSim.textBounds('é'))
-        assertEquals(36, metrics.cardHeight)
+        assertEquals(54, metrics.cardHeight)
         assertEquals(372, metrics.cardWidth)
         assertEquals(108, metrics.contentTop)
         val out = Path.of("build/compact-native")
@@ -133,7 +133,8 @@ class CompactNativeGeometryTest {
                 switch?.let {
                     val value =
                         labels.single { label ->
-                            label.x == it.x + 34 &&
+                            label.x > it.x + 28 &&
+                                label.bold &&
                                 label.y in bounds.y until bounds.y + bounds.height
                         }
                     val reserved =
@@ -141,8 +142,9 @@ class CompactNativeGeometryTest {
                             MenuFonts.textWidth(text(SettingsMessage.SETTINGS_ON_LABEL), true),
                             MenuFonts.textWidth(text(SettingsMessage.SETTINGS_OFF_LABEL), true),
                         )
-                    assertEquals(bounds.x + bounds.width - 9 - reserved, value.x)
-                    assertTrue(value.x + value.width <= bounds.x + bounds.width - 9)
+                    assertEquals(bounds.x + bounds.width - 9 - reserved - 6 - 28, it.x)
+                    val ink = MenuFonts.inkBounds(value.text, true)
+                    assertEquals(bounds.x + bounds.width - 9, value.x + ink.x + ink.width)
                     assertTrue(rowLabels.all { label -> label.x + label.width <= it.x - 6 })
                 }
                 report +=

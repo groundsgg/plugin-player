@@ -276,6 +276,6 @@ class TextureCompositionTest {
                 it.sprite == MenuArt.materialClose
             }
         assertEquals(canvas.width - 31, close.x)
-        assertEquals(9, close.y)
+        assertEquals(10, close.y)
     }
 }

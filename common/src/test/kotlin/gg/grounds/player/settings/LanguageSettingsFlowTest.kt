@@ -196,14 +196,15 @@ class LanguageSettingsFlowTest {
         val token = temporary.resolve("token")
         Files.writeString(token, "test-workload-token")
         return SettingsMenu(
-            platform,
-            PlayerSettingsClient(backend.url, backend.url, token),
-            SettingsMenu.messages { false },
-            onLanguageSaved = { _, tag ->
-                platform.languages.add(tag ?: "client")
-                if (platform.localNotificationFails) error("local renderer unavailable")
-            },
-        )
+                platform,
+                PlayerSettingsClient(backend.url, backend.url, token),
+                SettingsMenu.messages { false },
+                onLanguageSaved = { _, tag ->
+                    platform.languages.add(tag ?: "client")
+                    if (platform.localNotificationFails) error("local renderer unavailable")
+                },
+            )
+            .also { it.feedbackScheduler = ControlledFeedbackScheduler() }
     }
 
     @Test

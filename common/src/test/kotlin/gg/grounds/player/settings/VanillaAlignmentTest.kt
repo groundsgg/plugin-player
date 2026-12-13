@@ -34,7 +34,7 @@ class VanillaAlignmentTest {
                     }
                 for ((kind, label, target) in
                     listOf(
-                        Triple("header", header, 18.5),
+                        Triple("header", header, 19.0),
                         Triple("language", choice, button.y + 9.0),
                     )) {
                     val (top, bottom) = nativeInkRows(label)
@@ -74,8 +74,8 @@ class VanillaAlignmentTest {
         val (top, bottom) = nativeInkRows(label)
         val center = (top + bottom) / 2.0
         assertTrue(
-            abs(center - 18.5) <= .5,
-            "dark header y3..33 center18.5; actual title center=$center",
+            abs(center - 19.0) <= .5,
+            "dark header y3..35 including shade center19.0; actual title center=$center",
         )
     }
 
