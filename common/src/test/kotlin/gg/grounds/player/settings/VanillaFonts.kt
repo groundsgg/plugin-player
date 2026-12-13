@@ -26,7 +26,18 @@ internal object VanillaFonts {
         "https://piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar"
     private const val CLIENT_SHA1 = "e877b6a07acd633fb3bb475002175cec036e7b87"
 
-    private val loaded by lazy { load(clientJar()) }
+    private val pinnedClient by lazy { clientJar() }
+    private val loaded by lazy { load(pinnedClient) }
+
+    /** Shared verified source, including material provenance tests on a cold cache. */
+    val clientJarPath: Path
+        get() = pinnedClient
+
+    fun clientEntry(path: String): ByteArray =
+        ZipFile(pinnedClient.toFile()).use { jar ->
+            jar.getInputStream(checkNotNull(jar.getEntry(path)) { "Missing client entry $path" })
+                .use { it.readAllBytes() }
+        }
 
     /** Each bitmap provider's texture, by its `file`. */
     private val images = HashMap<String, BufferedImage>()
@@ -34,6 +45,40 @@ internal object VanillaFonts {
     /** Vanilla's bitmap providers, first match wins, exactly as the client resolves them. */
     val providers: List<Provider>
         get() = loaded.first
+
+    /**
+     * Pinned bitmap texture, shared by native preview fixtures without bypassing jar verification.
+     */
+    fun texture(provider: Provider): BufferedImage {
+        loaded
+        return images.getValue(provider.file)
+    }
+
+    /** Actual nearest-sampled provider pixels, with an 8px top margin for accented overhang. */
+    fun inkImage(text: String, bold: Boolean): java.awt.image.BufferedImage {
+        val image =
+            java.awt.image.BufferedImage(400, 40, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = image.createGraphics()
+        var x = 0
+        for (ch in text) {
+            if (ch != ' ') {
+                val provider = VanillaFonts.providers.first { it.chars.any { row -> ch in row } }
+                val row = provider.chars.indexOfFirst { ch in it }
+                val column = provider.chars[row].indexOf(ch)
+                val source = VanillaFonts.texture(provider)
+                val cw = source.width / provider.chars[0].length
+                val chh = source.height / provider.chars.size
+                val glyph = source.getSubimage(column * cw, row * chh, cw, chh)
+                val y = 8 + 7 - provider.ascent
+                val width = cw * provider.height / chh
+                g.drawImage(glyph, x, y, width, provider.height, null)
+                if (bold) g.drawImage(glyph, x + 1, y, width, provider.height, null)
+            }
+            x += MenuFonts.textWidth(ch.toString(), bold)
+        }
+        g.dispose()
+        return image
+    }
 
     /** Advance of [codepoint] in vanilla's default font, or null if no bitmap provider has it. */
     fun advance(codepoint: Int): Int? =
@@ -118,7 +163,9 @@ internal object VanillaFonts {
             return verified(Path.of(it))
         }
         val cached =
-            Path.of(System.getProperty("user.home"), ".cache", "grounds-menu", "client-26.3.jar")
+            (System.getenv("MENU_CLIENT_CACHE")?.let(Path::of)
+                    ?: Path.of(System.getProperty("user.home"), ".cache", "grounds-menu"))
+                .resolve("client-26.3.jar")
         if (Files.isRegularFile(cached)) return verified(cached)
         Files.createDirectories(cached.parent)
         val partial = cached.resolveSibling("client-26.3.jar.part")

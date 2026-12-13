@@ -7,13 +7,21 @@ package gg.grounds.player.settings
  * Only the shape lives here. The pixels are drawn by the test-side `MenuPack` and shipped in the
  * grounds-global PackSet, so [index] and the size must match the pack; `MenuPackTest` pins both.
  */
-internal class MenuSprite(val name: String, val index: Int, val width: Int, val height: Int) {
+internal class MenuSprite(
+    val name: String,
+    val index: Int,
+    val width: Int,
+    val height: Int,
+    val sourceSize: Int? = null,
+    val inkWidth: Int = width,
+) {
     /**
      * How far the client moves the cursor after this glyph: rightmost opaque column + 1, plus 1 px
-     * spacing. Every sprite reaches its right edge, so that is its width + 1.
+     * spacing. Legacy sprites reach their right edge. V4 icons have transparent source margins;
+     * their rounded logical ink width is registered independently from the bitmap quad width.
      */
     val advance: Int
-        get() = width + 1
+        get() = inkWidth + 1
 
     fun glyph(dy: Int): Char {
         require(dy in 0 until MenuFonts.LINE_HEIGHT)
@@ -36,8 +44,8 @@ internal object MenuArt {
      */
     @Suppress("unused") val panel = sprite("panel", PANEL_W, 99)
     val row = sprite("row", 220, 18)
-    val toggleOn = sprite("toggle_on", 28, 14)
-    val toggleOff = sprite("toggle_off", 28, 14)
+    val legacyToggleOn = sprite("toggle_on", 28, 14)
+    val legacyToggleOff = sprite("toggle_off", 28, 14)
     val arrowLeft = sprite("arrow_left", 14, 14)
     val arrowRight = sprite("arrow_right", 14, 14)
     /** The four-row panel of lobby 2.0.3; kept for the same reason as [panel]. */
@@ -207,6 +215,184 @@ internal object MenuArt {
 
     /** Every pickable continent's highlighted land, for [RegionTab]. */
     val landsPicked = landsPickedFirst + landsPickedLater
+
+    /** V4 pieces are small tiles: repeat/crop these to any measured window or popup bounds. */
+    val v4FrameFill = sprite("v4_frame_fill", 9, 9)
+    val v4FrameTop = sprite("v4_frame_top", 9, 9)
+    val v4FrameBottom = sprite("v4_frame_bottom", 9, 9)
+    val v4FrameLeft = sprite("v4_frame_left", 3, 9)
+    val v4FrameRight = sprite("v4_frame_right", 3, 9)
+    val v4Header = sprite("v4_header", 9, 9)
+    val v4Card = sprite("v4_card", 9, 9)
+    val v4Dim = sprite("v4_dim", 9, 9)
+    val v4Close = sprite("v4_close", 18, 18)
+    val v4Tab = sprite("v4_tab", 36, 27)
+    val v4TabSelected = sprite("v4_tab_selected", 36, 27)
+    val v4LanguageOption = sprite("v4_language_option", 126, 18)
+    val v4LanguageSelected = sprite("v4_language_selected", 126, 18)
+    val v4ModeAutomatic = sprite("v4_mode_automatic", 126, 18)
+    val v4ModeManual = sprite("v4_mode_manual", 126, 18)
+
+    /**
+     * Native Vanilla pixels in18px sources and logical slots; transparent exterior is intentional.
+     */
+    val v4Icons =
+        listOf(
+                "general",
+                "region",
+                "social",
+                "chat",
+                "alerts",
+                "gameplay",
+                "language",
+                "friend_requests",
+                "private_messages",
+                "party_invites",
+                "global_chat",
+                "party_voice",
+                "voice_hints",
+                "voice",
+                "mention_sound",
+                "chat_filter",
+                "friend_alerts",
+                "match_sound",
+                "sidebar",
+                "particles",
+                "auto_requeue",
+                "region_preference",
+            )
+            .associateWith { name ->
+                MenuSprite(
+                        "v4_icon_$name",
+                        all.size,
+                        18,
+                        18,
+                        sourceSize = 18,
+                        inkWidth =
+                            when (name) {
+                                "general",
+                                "chat",
+                                "alerts",
+                                "language",
+                                "private_messages",
+                                "global_chat",
+                                "friend_alerts",
+                                "particles",
+                                "auto_requeue" -> 15
+                                "gameplay" -> 17
+                                else -> 16
+                            },
+                    )
+                    .also { all += it }
+            }
+
+    /** One-pixel residual strips let the renderer end a tiled fill at an exact popup x edge. */
+    val v4FrameFillEdge = sprite("v4_frame_fill_edge", 1, 9)
+    val v4CardEdge = sprite("v4_card_edge", 1, 9)
+    val v4HeaderEdge = sprite("v4_header_edge", 1, 9)
+    val v4DimEdge = sprite("v4_dim_edge", 1, 9)
+    val v4HeaderTall = sprite("v4_header_tall", 9, 27)
+    val v4HeaderTallEdge = sprite("v4_header_tall_edge", 1, 27)
+    val v4FrameFillTall = sprite("v4_frame_fill_tall", 9, 27)
+    val v4FrameFillTallEdge = sprite("v4_frame_fill_tall_edge", 1, 27)
+    val v4CardTall = sprite("v4_card_tall", 9, 27)
+    val v4CardTallEdge = sprite("v4_card_tall_edge", 1, 27)
+    val v4ModeCheck = sprite("v4_mode_check", 6, 7)
+    val v4MapBackdrop = sprite("v4_map_backdrop", 9, 144)
+    val v4MapBackdropEdge = sprite("v4_map_backdrop_edge", 1, 144)
+    val v4LanguageWide = sprite("v4_language_wide", 144, 18)
+    val v4LanguageWideSelected = sprite("v4_language_wide_selected", 144, 18)
+
+    val v4LanguageChevron = sprite("v4_language_chevron", 7, 7)
+
+    // Compact surfaces append glyphs; all pre-V4 registrations and artwork remain frozen.
+    val v4CompactFrameFill = sprite("v4_compact_frame_fill", 9, 36)
+    val v4CompactFrameFillEdge = sprite("v4_compact_frame_fill_edge", 1, 36)
+    val v4CompactCard = sprite("v4_compact_card", 9, 36)
+    val v4CompactCardLong = sprite("v4_compact_card_long", 9, 45)
+    val v4CompactCardLongEdge = sprite("v4_compact_card_long_edge", 1, 45)
+    val v4CompactCardEdge = sprite("v4_compact_card_edge", 1, 36)
+    val v4CompactFrameTop = sprite("v4_compact_frame_top", 9, 9)
+    val v4CompactFrameBottom = sprite("v4_compact_frame_bottom", 9, 9)
+    val v4CompactFrameLeft = sprite("v4_compact_frame_left", 3, 9)
+    val v4CompactFrameRight = sprite("v4_compact_frame_right", 3, 9)
+    val v4CompactTab = sprite("v4_compact_tab", 36, 27)
+    val v4CompactTabSelected = sprite("v4_compact_tab_selected", 36, 27)
+    val v4CompactLanguage = sprite("v4_compact_language", 126, 18)
+
+    val toggleOn = sprite("v4_vanilla_toggle_on", 28, 14)
+    val toggleOff = sprite("v4_vanilla_toggle_off", 28, 14)
+
+    val v4InventoryTopLeft = sprite("v4_inventory_top_left", 9, 9)
+    val v4InventoryTopRight = sprite("v4_inventory_top_right", 9, 9)
+    val v4InventoryBottomLeft = sprite("v4_inventory_bottom_left", 9, 9)
+    val v4InventoryBottomRight = sprite("v4_inventory_bottom_right", 9, 9)
+    val conceptMap =
+        listOf("en", "de", "fr", "es")
+            .flatMap { locale ->
+                (listOf("auto") + WorldMap.Continent.entries.map { it.code }).map { code ->
+                    "$locale/$code" to
+                        (0..2).map { part ->
+                            sprite("v4_concept_map_${locale}_${code}_$part", 122, 146)
+                        }
+                }
+            }
+            .toMap()
+    val conceptMapBackdrop = sprite("v4_concept_map_backdrop", 9, 162)
+    val conceptMapBackdropEdge = sprite("v4_concept_map_backdrop_edge", 1, 162)
+    val conceptPopupOption = sprite("v4_concept_language_wide", 190, 18)
+    val conceptPopupSelected = sprite("v4_concept_language_wide_selected", 190, 18)
+    val conceptPopupBody = sprite("v4_concept_popup_body", 9, 180)
+    val conceptPopupBodyEdge = sprite("v4_concept_popup_body_edge", 1, 180)
+    val conceptCard = sprite("v4_concept_card", 9, 36)
+    val conceptCardEdge = sprite("v4_concept_card_edge", 1, 36)
+    val conceptLanguage = sprite("v4_concept_language", 96, 18)
+    val conceptIcons =
+        v4Icons.keys.associateWith { name -> sprite("v4_concept_icon_$name", 24, 24) }
+
+    val v4InventoryTopEdge = sprite("v4_frame_top_edge", 1, 9)
+    val v4InventoryBottomEdge = sprite("v4_frame_bottom_edge", 1, 9)
+
+    val alignedNavigation = sprite("v4_aligned_navigation", 9, 72)
+    val alignedNavigationEdge = sprite("v4_aligned_navigation_edge", 1, 72)
+    val alignedTab = sprite("v4_aligned_tab", 36, 36)
+    val alignedTabSelected = sprite("v4_aligned_tab_selected", 36, 36)
+    val alignedClose = sprite("v4_aligned_close", 18, 18)
+    val alignedModeAutomatic = sprite("v4_aligned_mode_automatic", 162, 18)
+    val alignedModeManual = sprite("v4_aligned_mode_manual", 162, 18)
+
+    val materialHeader = sprite("v4_material_header", 9, 27)
+    val materialHeaderEdge = sprite("v4_material_header_edge", 1, 27)
+    val materialPopupHeader = sprite("v4_material_popup_header", 9, 27)
+    val materialPopupHeaderEdge = sprite("v4_material_popup_header_edge", 1, 27)
+    val materialTop = sprite("v4_material_top", 9, 9)
+    val materialTopEdge = sprite("v4_material_top_edge", 1, 9)
+    val materialTopLeft = sprite("v4_material_top_left", 9, 9)
+    val materialTopRight = sprite("v4_material_top_right", 9, 9)
+    val materialTab = sprite("v4_material_tab", 36, 36)
+    val materialTabSelected = sprite("v4_material_tab_selected", 36, 36)
+    val materialClose = sprite("v4_material_close", 18, 18)
+    val materialModeAutomatic = sprite("v4_material_mode_automatic", 162, 18)
+    val materialModeManual = sprite("v4_material_mode_manual", 162, 18)
+    val materialLanguage = sprite("v4_material_language", 96, 18)
+    val materialLanguageMedium = sprite("v4_material_language_medium", 126, 18)
+    val materialLanguageWide = sprite("v4_material_language_wide", 144, 18)
+    val materialPopupOption = sprite("v4_material_popup_option", 190, 18)
+    val materialPopupSelected = sprite("v4_material_popup_selected", 190, 18)
+
+    val paddedCards =
+        (36..252 step 9).associateWith { height ->
+            sprite("v4_padded_card_$height", 9, height) to
+                sprite("v4_padded_card_${height}_edge", 1, height)
+        }
+    val paddedCardBand = sprite("v4_padded_card_band", 9, 9)
+    val paddedCardBandEdge = sprite("v4_padded_card_band_edge", 1, 9)
+
+    val materialTabShort = sprite("v4_material_tab_short", 36, 27)
+    val materialTabShortSelected = sprite("v4_material_tab_short_selected", 36, 27)
+
+    val materialTabSquare32 = sprite("v4_material_tab_square32", 32, 32)
+    val materialTabSquare32Selected = sprite("v4_material_tab_square32_selected", 32, 32)
 
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {

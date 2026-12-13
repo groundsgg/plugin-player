@@ -79,16 +79,13 @@ class SettingsMenuTest {
         for ((language, text) in texts) {
             for (tab in SettingsMenu.Tab.entries) {
                 val width = MenuFonts.textWidth(text(tab.label))
-                assertTrue(
-                    width <= MenuArt.NAV_BUTTON_W - 6,
-                    "$language: '${text(tab.label)}' is $width px wide",
-                )
+                assertTrue(width <= 80, "$language: '${text(tab.label)}' is $width px wide")
             }
         }
     }
 
     @Test
-    fun `every tab is reachable from the rail and shows only its own rows`() {
+    fun `every tab is reachable from the navigation and previews stay read only`() {
         val state = SettingsMenu.State(0, null, true, true)
         for (tab in SettingsMenu.Tab.entries) {
             state.tab = tab
@@ -98,11 +95,7 @@ class SettingsMenuTest {
                 assertTrue(hits.any { it.action == other.key }, "$tab: no way to ${other.name}")
             }
             for (preview in SettingsMenu.Preview.entries) {
-                assertEquals(
-                    preview in tab.previews,
-                    hits.any { it.action == preview.key },
-                    "$tab: ${preview.name}",
-                )
+                assertEquals(false, hits.any { it.action == preview.key }, "$tab: ${preview.name}")
             }
         }
     }
@@ -126,11 +119,12 @@ class SettingsMenuTest {
         for (canvas in variants) {
             val labels = canvas.elements.filterIsInstance<Element.Label>()
             for (row in labels.groupBy { it.y }.values.filter { it.size > 1 }) {
-                val (left, right) = row.sortedBy { it.x }
-                assertTrue(
-                    left.x + left.width + 4 <= right.x,
-                    "'${left.text}' runs into '${right.text}'",
-                )
+                for ((left, right) in row.sortedBy { it.x }.zipWithNext()) {
+                    assertTrue(
+                        left.x + left.width <= right.x,
+                        "'${left.text}' runs into '${right.text}'",
+                    )
+                }
             }
         }
     }
@@ -226,9 +220,23 @@ class SettingsMenuTest {
                 menu.openShortcut(player)
                 val opening = platform.openings.takeNext().second
                 assertTrue("Loading your settings" in plain.serialize(opening.body))
-                assertFalse("Client default" in plain.serialize(opening.body))
+                assertFalse(
+                    english(SettingsMessage.SETTINGS_CLIENT_DEFAULT) in
+                        plain.serialize(opening.body)
+                )
                 assertFalse("On - click" in plain.serialize(opening.body))
-                assertTrue(bodyNodes(opening.body).none { it.clickEvent() != null })
+                val openingActions =
+                    bodyNodes(opening.body)
+                        .mapNotNull {
+                            (it.clickEvent()?.payload() as? ClickEvent.Payload.Custom)?.key()
+                        }
+                        .toSet()
+                assertEquals(1, openingActions.size, "Only current opening header X is active")
+                assertEquals(ClientSim.clickAt(opening.body, 360, 18), openingActions.single())
+                assertTrue(
+                    ClientSim.clickAt(opening.body, 320, 126) == null,
+                    "Language and settings remain disabled while opening",
+                )
                 menu.openShortcut(player)
                 assertTrue(
                     platform.openings.isEmpty(),
@@ -253,6 +261,45 @@ class SettingsMenuTest {
     }
 
     @Test
+    fun `current opening header X closes held snapshots before ready state and never reopens`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val reads = LinkedBlockingQueue<String>()
+        withMenu { menu, platform, backend ->
+            backend.beforeResponse = { path ->
+                reads.add(path)
+                release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.openShortcut(player)
+                val opening = platform.openings.takeNext().second
+                repeat(2) { reads.takeNext() }
+                val close =
+                    assertNotNull(
+                        ClientSim.clickAt(opening.body, 360, 18),
+                        "Current opening X must be active",
+                    )
+                assertFalse(close == opening.close, "Opening X must be revision-bound")
+                menu.onClick(player, close)
+                assertEquals(player, platform.closed.takeNext())
+                menu.open(player)
+                release.complete(Unit)
+                platform.shown.takeNext()
+                menu.onClick(player, close)
+                assertTrue(platform.closed.isEmpty(), "Stale opening X cannot close the ready view")
+                assertTrue(platform.shown.isEmpty(), "Closed snapshot completion must not reopen")
+                assertEquals(
+                    2,
+                    reads.size,
+                    "Only explicit reopening starts another pair of snapshots",
+                )
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
+    @Test
     fun `loaded language makes the first General view complete before snapshots arrive`() {
         val player = TestPlayer()
         val release = CompletableFuture<Unit>()
@@ -268,7 +315,18 @@ class SettingsMenuTest {
                 assertTrue("Sprache" in plain.serialize(opening.body))
                 assertTrue("Deutsch" in plain.serialize(opening.body))
                 assertFalse("geladen" in plain.serialize(opening.body))
-                assertTrue(bodyNodes(opening.body).none { it.clickEvent() != null })
+                val openingActions =
+                    bodyNodes(opening.body)
+                        .mapNotNull {
+                            (it.clickEvent()?.payload() as? ClickEvent.Payload.Custom)?.key()
+                        }
+                        .toSet()
+                assertEquals(1, openingActions.size, "Only current opening header X is active")
+                assertEquals(ClientSim.clickAt(opening.body, 360, 18), openingActions.single())
+                assertTrue(
+                    ClientSim.clickAt(opening.body, 320, 126) == null,
+                    "Language and settings remain disabled while opening",
+                )
                 release.complete(Unit)
                 val ready = platform.shown.takeNext().second
                 assertEquals(plain.serialize(opening.title), plain.serialize(ready.title))
@@ -308,7 +366,7 @@ class SettingsMenuTest {
             )
             val ready = platform.shown.takeNext().second
             assertEquals("Your settings", plain.serialize(ready.title))
-            assertTrue("Client default" in visibleText(ready))
+            assertTrue(english(SettingsMessage.SETTINGS_CLIENT_DEFAULT) in visibleText(ready))
         }
     }
 
@@ -319,7 +377,10 @@ class SettingsMenuTest {
                 val opening = SettingsMenu.openingLayout(SettingsMenu.Tab.GENERAL, text, language)
                 val ready =
                     SettingsMenu.layout(SettingsMenu.State(language, null, true, true), text)
-                assertEquals(ready.elements.filterNot { it is Element.Hit }, opening.elements)
+                assertEquals(
+                    ready.elements.filterNot { it is Element.Hit },
+                    opening.elements.filterNot { it is Element.Hit },
+                )
                 ClientSim.assertWellFormed(opening)
                 ClientSim.assertNoCoveredText(opening)
             }
@@ -331,14 +392,14 @@ class SettingsMenuTest {
         for (text in texts.values) {
             val opening = SettingsMenu.openingLayout(SettingsMenu.Tab.GENERAL, text)
             val ready = SettingsMenu.layout(SettingsMenu.State(0, null, true, true), text)
-            for (tab in SettingsMenu.Tab.entries) {
-                val caption = text(tab.label)
-                val first =
-                    opening.elements.filterIsInstance<Element.Label>().first { it.text == caption }
-                val loaded =
-                    ready.elements.filterIsInstance<Element.Label>().first { it.text == caption }
-                assertEquals(loaded.color, first.color, caption)
-            }
+            assertEquals(
+                ready.elements.filterIsInstance<Element.Label>().filter {
+                    it.y + MenuFonts.inkBounds(it.text, it.bold).y == 66
+                },
+                opening.elements.filterIsInstance<Element.Label>().filter {
+                    it.y + MenuFonts.inkBounds(it.text, it.bold).y == 66
+                },
+            )
         }
     }
 
@@ -351,7 +412,11 @@ class SettingsMenuTest {
                     SettingsMenu.layout(SettingsMenu.State(0, null, true, true, tab = tab), text)
                 assertEquals(ready.width, canvas.width)
                 assertEquals(ready.lineCount, canvas.lineCount)
-                assertTrue(canvas.elements.none { it is Element.Hit })
+                assertEquals(
+                    listOf(SettingsRenderer.CLOSE_MENU),
+                    canvas.elements.filterIsInstance<Element.Hit>().map { it.action },
+                    "Only opening close remains active",
+                )
                 assertTrue(
                     canvas.elements.filterIsInstance<Element.Label>().all {
                         it.x + it.width <= canvas.width
@@ -554,7 +619,10 @@ class SettingsMenuTest {
             assertEquals(player.id to VoicePreferences(false, true), backend.voiceWrites.takeNext())
             assertEquals(player.id to VoicePreferences(true, false), backend.voiceWrites.takeNext())
             assertEquals(VoicePreferences(true, false), reopenSnapshot.get(5, TimeUnit.SECONDS))
-            player.errors.takeNext()
+            assertTrue(
+                player.errors.isEmpty(),
+                "A queued reopening replaces Check value with a fresh snapshot",
+            )
             menu.open(other, SettingsMenu.Tab.CHAT)
             val nextOwner =
                 generateSequence { platform.shown.takeNext() }.first { it.first === other }
@@ -813,6 +881,73 @@ class SettingsMenuTest {
         }
     }
 
+    @Test
+    fun `requested region and a later requested tab survive snapshot completion without extra reads`() {
+        val player = TestPlayer()
+        val release = CompletableFuture<Unit>()
+        val reads = LinkedBlockingQueue<String>()
+        withMenu { menu, platform, backend ->
+            backend.beforeResponse = { path ->
+                reads.add(path)
+                release.get(5, TimeUnit.SECONDS)
+            }
+            try {
+                menu.open(player, SettingsMenu.Tab.REGION)
+                repeat(2) { reads.takeNext() }
+                menu.open(player, SettingsMenu.Tab.SOCIAL)
+                assertTrue(reads.isEmpty())
+                release.complete(Unit)
+                val social = platform.shown.takeNext().second
+                assertTrue("Friend requests" in visibleText(social))
+                assertFalse("Default region" in visibleText(social))
+                menu.onClick(player, tabClick(social, "Chat & Voice"))
+                val chat = platform.shown.takeNext().second
+                assertTrue("Party voice" in visibleText(chat))
+                assertTrue(reads.isEmpty(), "Tab changes must stay local")
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun `a region entry renders the requested map rather than the default ui tab`() {
+        withMenu { menu, platform, _ ->
+            menu.open(TestPlayer(), SettingsMenu.Tab.REGION)
+            val region = platform.shown.takeNext().second
+            assertTrue("Your region" in visibleText(region))
+            val glyphs = ClientSim.lines(region.body).flatten().map { it.ch }.toSet()
+            assertTrue(MenuArt.conceptMap.getValue("en/auto").all { it.glyph(0) in glyphs })
+            assertFalse("The language you receive" in visibleText(region))
+        }
+    }
+
+    @Test
+    fun `the current red header X has a revision token and closes the actual platform view`() {
+        val player = TestPlayer()
+        withMenu { menu, platform, _ ->
+            menu.open(player)
+            val dialog = platform.shown.takeNext().second
+            val close = checkNotNull(ClientSim.clickAt(dialog.body, 360, 18))
+            assertFalse(
+                close == dialog.close,
+                "Drawn header must not share the raw native close key",
+            )
+            menu.onClick(player, close)
+            assertEquals(player, platform.closed.takeNext())
+            assertTrue(platform.shown.isEmpty())
+        }
+    }
+
+    private fun tabClick(dialog: SettingsDialog, label: String): Key {
+        val node =
+            bodyNodes(dialog.body).first {
+                it.clickEvent() != null &&
+                    (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == label
+            }
+        return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
+    }
+
     private fun visibleText(dialog: SettingsDialog): String =
         plain.serialize(dialog.body).filterNot { it.code in 0xE000..0xF8FF }
 
@@ -992,6 +1127,7 @@ class SettingsMenuTest {
                     messages,
                     voiceChat = { voice(platform) },
                 )
+                .also { it.feedbackScheduler = ControlledFeedbackScheduler() }
                 .use { menu -> test(menu, platform, backend) }
         }
     }

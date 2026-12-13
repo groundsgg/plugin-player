@@ -1,0 +1,632 @@
+[
+  {
+    "name": "panel",
+    "index": 0,
+    "glyph": 57344,
+    "width": 238,
+    "height": 99
+  },
+  {
+    "name": "row",
+    "index": 1,
+    "glyph": 57360,
+    "width": 220,
+    "height": 18
+  },
+  {
+    "name": "toggle_on",
+    "index": 2,
+    "glyph": 57376,
+    "width": 28,
+    "height": 14
+  },
+  {
+    "name": "toggle_off",
+    "index": 3,
+    "glyph": 57392,
+    "width": 28,
+    "height": 14
+  },
+  {
+    "name": "arrow_left",
+    "index": 4,
+    "glyph": 57408,
+    "width": 14,
+    "height": 14
+  },
+  {
+    "name": "arrow_right",
+    "index": 5,
+    "glyph": 57424,
+    "width": 14,
+    "height": 14
+  },
+  {
+    "name": "settings_panel",
+    "index": 6,
+    "glyph": 57440,
+    "width": 238,
+    "height": 153
+  },
+  {
+    "name": "hit_1",
+    "index": 7,
+    "glyph": 57456,
+    "width": 1,
+    "height": 9
+  },
+  {
+    "name": "hit_2",
+    "index": 8,
+    "glyph": 57472,
+    "width": 2,
+    "height": 9
+  },
+  {
+    "name": "hit_4",
+    "index": 9,
+    "glyph": 57488,
+    "width": 4,
+    "height": 9
+  },
+  {
+    "name": "hit_8",
+    "index": 10,
+    "glyph": 57504,
+    "width": 8,
+    "height": 9
+  },
+  {
+    "name": "hit_16",
+    "index": 11,
+    "glyph": 57520,
+    "width": 16,
+    "height": 9
+  },
+  {
+    "name": "hit_32",
+    "index": 12,
+    "glyph": 57536,
+    "width": 32,
+    "height": 9
+  },
+  {
+    "name": "hit_64",
+    "index": 13,
+    "glyph": 57552,
+    "width": 64,
+    "height": 9
+  },
+  {
+    "name": "hit_128",
+    "index": 14,
+    "glyph": 57568,
+    "width": 128,
+    "height": 9
+  },
+  {
+    "name": "hit_256",
+    "index": 15,
+    "glyph": 57584,
+    "width": 256,
+    "height": 9
+  },
+  {
+    "name": "divider",
+    "index": 16,
+    "glyph": 57600,
+    "width": 220,
+    "height": 7
+  },
+  {
+    "name": "settings_panel_2",
+    "index": 17,
+    "glyph": 57616,
+    "width": 238,
+    "height": 180
+  },
+  {
+    "name": "region_panel",
+    "index": 18,
+    "glyph": 57632,
+    "width": 238,
+    "height": 162
+  },
+  {
+    "name": "map_sea",
+    "index": 19,
+    "glyph": 57648,
+    "width": 222,
+    "height": 88
+  },
+  {
+    "name": "map_na",
+    "index": 20,
+    "glyph": 57664,
+    "width": 97,
+    "height": 47
+  },
+  {
+    "name": "map_sa",
+    "index": 21,
+    "glyph": 57680,
+    "width": 29,
+    "height": 41
+  },
+  {
+    "name": "map_eu",
+    "index": 22,
+    "glyph": 57696,
+    "width": 51,
+    "height": 27
+  },
+  {
+    "name": "map_af",
+    "index": 23,
+    "glyph": 57712,
+    "width": 42,
+    "height": 43
+  },
+  {
+    "name": "map_as",
+    "index": 24,
+    "glyph": 57728,
+    "width": 220,
+    "height": 56
+  },
+  {
+    "name": "map_oc",
+    "index": 25,
+    "glyph": 57744,
+    "width": 41,
+    "height": 27
+  },
+  {
+    "name": "map_na_picked",
+    "index": 26,
+    "glyph": 57760,
+    "width": 97,
+    "height": 47
+  },
+  {
+    "name": "map_eu_picked",
+    "index": 27,
+    "glyph": 57776,
+    "width": 51,
+    "height": 27
+  },
+  {
+    "name": "map_as_picked",
+    "index": 28,
+    "glyph": 57792,
+    "width": 220,
+    "height": 56
+  },
+  {
+    "name": "map_oc_picked",
+    "index": 29,
+    "glyph": 57808,
+    "width": 41,
+    "height": 27
+  },
+  {
+    "name": "map_zone",
+    "index": 30,
+    "glyph": 57824,
+    "width": 3,
+    "height": 7
+  },
+  {
+    "name": "region_panel_l",
+    "index": 31,
+    "glyph": 57840,
+    "width": 176,
+    "height": 189
+  },
+  {
+    "name": "region_panel_r",
+    "index": 32,
+    "glyph": 57856,
+    "width": 176,
+    "height": 189
+  },
+  {
+    "name": "map_sea_l",
+    "index": 33,
+    "glyph": 57872,
+    "width": 166,
+    "height": 130
+  },
+  {
+    "name": "map_sea_r",
+    "index": 34,
+    "glyph": 57888,
+    "width": 166,
+    "height": 130
+  },
+  {
+    "name": "map2_na",
+    "index": 35,
+    "glyph": 57904,
+    "width": 142,
+    "height": 70
+  },
+  {
+    "name": "map2_sa",
+    "index": 36,
+    "glyph": 57920,
+    "width": 43,
+    "height": 62
+  },
+  {
+    "name": "map2_eu",
+    "index": 37,
+    "glyph": 57936,
+    "width": 77,
+    "height": 41
+  },
+  {
+    "name": "map2_af",
+    "index": 38,
+    "glyph": 57952,
+    "width": 63,
+    "height": 66
+  },
+  {
+    "name": "map2_as",
+    "index": 39,
+    "glyph": 57968,
+    "width": 141,
+    "height": 83
+  },
+  {
+    "name": "map2_oc",
+    "index": 40,
+    "glyph": 57984,
+    "width": 60,
+    "height": 41
+  },
+  {
+    "name": "map2_na_picked",
+    "index": 41,
+    "glyph": 58000,
+    "width": 142,
+    "height": 70
+  },
+  {
+    "name": "map2_eu_picked",
+    "index": 42,
+    "glyph": 58016,
+    "width": 77,
+    "height": 41
+  },
+  {
+    "name": "map2_as_picked",
+    "index": 43,
+    "glyph": 58032,
+    "width": 141,
+    "height": 83
+  },
+  {
+    "name": "map2_oc_picked",
+    "index": 44,
+    "glyph": 58048,
+    "width": 60,
+    "height": 41
+  },
+  {
+    "name": "nav_panel",
+    "index": 45,
+    "glyph": 58064,
+    "width": 80,
+    "height": 153
+  },
+  {
+    "name": "tabs_content_panel",
+    "index": 46,
+    "glyph": 58080,
+    "width": 238,
+    "height": 153
+  },
+  {
+    "name": "nav_button",
+    "index": 47,
+    "glyph": 58096,
+    "width": 68,
+    "height": 18
+  },
+  {
+    "name": "nav_selected",
+    "index": 48,
+    "glyph": 58112,
+    "width": 68,
+    "height": 18
+  },
+  {
+    "name": "nav_panel_2",
+    "index": 49,
+    "glyph": 58128,
+    "width": 80,
+    "height": 189
+  },
+  {
+    "name": "row_wide_l",
+    "index": 50,
+    "glyph": 58144,
+    "width": 165,
+    "height": 18
+  },
+  {
+    "name": "row_wide_r",
+    "index": 51,
+    "glyph": 58160,
+    "width": 165,
+    "height": 18
+  },
+  {
+    "name": "nav_panel_3",
+    "index": 52,
+    "glyph": 58176,
+    "width": 80,
+    "height": 195
+  },
+  {
+    "name": "tabs_content_3_l",
+    "index": 53,
+    "glyph": 58192,
+    "width": 176,
+    "height": 195
+  },
+  {
+    "name": "tabs_content_3_r",
+    "index": 54,
+    "glyph": 58208,
+    "width": 176,
+    "height": 195
+  },
+  {
+    "name": "map_sea3_l",
+    "index": 55,
+    "glyph": 58224,
+    "width": 166,
+    "height": 130
+  },
+  {
+    "name": "map_sea3_r",
+    "index": 56,
+    "glyph": 58240,
+    "width": 166,
+    "height": 130
+  },
+  {
+    "name": "map3_na",
+    "index": 57,
+    "glyph": 58256,
+    "width": 142,
+    "height": 70
+  },
+  {
+    "name": "map3_sa",
+    "index": 58,
+    "glyph": 58272,
+    "width": 43,
+    "height": 62
+  },
+  {
+    "name": "map3_eu",
+    "index": 59,
+    "glyph": 58288,
+    "width": 77,
+    "height": 41
+  },
+  {
+    "name": "map3_af",
+    "index": 60,
+    "glyph": 58304,
+    "width": 63,
+    "height": 66
+  },
+  {
+    "name": "map3_as",
+    "index": 61,
+    "glyph": 58320,
+    "width": 141,
+    "height": 83
+  },
+  {
+    "name": "map3_oc",
+    "index": 62,
+    "glyph": 58336,
+    "width": 60,
+    "height": 41
+  },
+  {
+    "name": "map3_na_picked",
+    "index": 63,
+    "glyph": 58352,
+    "width": 144,
+    "height": 72
+  },
+  {
+    "name": "map3_eu_picked",
+    "index": 64,
+    "glyph": 58368,
+    "width": 79,
+    "height": 43
+  },
+  {
+    "name": "map3_as_picked",
+    "index": 65,
+    "glyph": 58384,
+    "width": 143,
+    "height": 85
+  },
+  {
+    "name": "map3_oc_picked",
+    "index": 66,
+    "glyph": 58400,
+    "width": 62,
+    "height": 43
+  },
+  {
+    "name": "row_tall_l",
+    "index": 67,
+    "glyph": 58416,
+    "width": 165,
+    "height": 27
+  },
+  {
+    "name": "row_tall_r",
+    "index": 68,
+    "glyph": 58432,
+    "width": 165,
+    "height": 27
+  },
+  {
+    "name": "icon_globe",
+    "index": 69,
+    "glyph": 58448,
+    "width": 20,
+    "height": 20
+  },
+  {
+    "name": "icon_signal",
+    "index": 70,
+    "glyph": 58464,
+    "width": 20,
+    "height": 20
+  },
+  {
+    "name": "icon_hand",
+    "index": 71,
+    "glyph": 58480,
+    "width": 9,
+    "height": 9
+  },
+  {
+    "name": "pill_l",
+    "index": 72,
+    "glyph": 58496,
+    "width": 2,
+    "height": 11
+  },
+  {
+    "name": "pill_r",
+    "index": 73,
+    "glyph": 58512,
+    "width": 2,
+    "height": 11
+  },
+  {
+    "name": "pill_1",
+    "index": 74,
+    "glyph": 58528,
+    "width": 1,
+    "height": 11
+  },
+  {
+    "name": "pill_2",
+    "index": 75,
+    "glyph": 58544,
+    "width": 2,
+    "height": 11
+  },
+  {
+    "name": "pill_4",
+    "index": 76,
+    "glyph": 58560,
+    "width": 4,
+    "height": 11
+  },
+  {
+    "name": "pill_8",
+    "index": 77,
+    "glyph": 58576,
+    "width": 8,
+    "height": 11
+  },
+  {
+    "name": "pill_16",
+    "index": 78,
+    "glyph": 58592,
+    "width": 16,
+    "height": 11
+  },
+  {
+    "name": "pill_32",
+    "index": 79,
+    "glyph": 58608,
+    "width": 32,
+    "height": 11
+  },
+  {
+    "name": "pill_64",
+    "index": 80,
+    "glyph": 58624,
+    "width": 64,
+    "height": 11
+  },
+  {
+    "name": "pill_128",
+    "index": 81,
+    "glyph": 58640,
+    "width": 128,
+    "height": 11
+  },
+  {
+    "name": "card_na",
+    "index": 82,
+    "glyph": 58656,
+    "width": 44,
+    "height": 22
+  },
+  {
+    "name": "card_sa",
+    "index": 83,
+    "glyph": 58672,
+    "width": 19,
+    "height": 26
+  },
+  {
+    "name": "card_eu",
+    "index": 84,
+    "glyph": 58688,
+    "width": 44,
+    "height": 24
+  },
+  {
+    "name": "card_af",
+    "index": 85,
+    "glyph": 58704,
+    "width": 25,
+    "height": 26
+  },
+  {
+    "name": "card_as",
+    "index": 86,
+    "glyph": 58720,
+    "width": 44,
+    "height": 26
+  },
+  {
+    "name": "card_oc",
+    "index": 87,
+    "glyph": 58736,
+    "width": 39,
+    "height": 26
+  },
+  {
+    "name": "map3_sa_picked",
+    "index": 88,
+    "glyph": 58752,
+    "width": 45,
+    "height": 64
+  },
+  {
+    "name": "map3_af_picked",
+    "index": 89,
+    "glyph": 58768,
+    "width": 65,
+    "height": 68
+  }
+]

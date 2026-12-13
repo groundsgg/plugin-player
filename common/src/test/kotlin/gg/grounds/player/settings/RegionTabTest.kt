@@ -44,7 +44,62 @@ class RegionTabTest {
 
     /** The canvas pixel of a place on the map. */
     private fun at(lat: Double, lon: Double): Pair<Int, Int> =
-        WorldMap.project(lat, lon).let { (x, y) -> SettingsMenu.X + x to RegionTab.MAP_Y + y }
+        WorldMap.project(lat, lon).let { (x, y) ->
+            9 + (x + 1) * 366 / 332 to SettingsRenderer.MAP_TOP + (y + 1) * 146 / 132
+        }
+
+    @Test
+    fun `manual selection prompt keeps automatic checked and all six picks available in every locale`() {
+        for (text in texts.values) {
+            val state = SettingsMenu.State(0, null, true, true, Tab.REGION, emptySet())
+            val choosing =
+                SettingsRenderer.render(
+                    state,
+                    SettingsUiState(Tab.REGION, choosingManualRegion = true),
+                    SettingsRenderer.metrics,
+                    text,
+                )
+            val labels = choosing.elements.filterIsInstance<Element.Label>()
+            assertEquals(
+                text(SettingsMessage.REGION_CHOOSE_CONTINENT),
+                labels.single { it.text == text(SettingsMessage.REGION_CHOOSE_CONTINENT) }.text,
+                "Manual selection must replace the map instruction in the same row",
+            )
+            assertTrue(labels.filter { it.y in 81..107 }.all { it.x + it.width <= 375 })
+            val hits = choosing.elements.filterIsInstance<Element.Hit>()
+            assertTrue(hits.any { it.action == RegionTab.AUTOMATIC })
+            assertEquals(
+                RegionTab.PICKS.keys,
+                hits.mapNotNull { it.action }.filter { it in RegionTab.PICKS }.toSet(),
+            )
+            assertTrue(
+                choosing.elements.filterIsInstance<Element.Art>().any {
+                    it.sprite == MenuArt.materialModeAutomatic
+                }
+            )
+            ClientSim.assertWellFormed(choosing)
+            ClientSim.assertNoCoveredText(choosing)
+        }
+    }
+
+    @Test
+    fun `language selection cue fits alongside every complete selected name`() {
+        for (text in texts.values) for (language in SettingsMenu.LANGUAGES.indices) {
+            val canvas = SettingsMenu.layout(SettingsMenu.State(language, null, true, true), text)
+            val cue =
+                canvas.elements.filterIsInstance<Element.Art>().firstOrNull {
+                    it.sprite.name == "v4_language_chevron"
+                }
+            assertNotNull(cue, "Missing language selection chevron")
+            val name =
+                SettingsMenu.LANGUAGES[language].let {
+                    if (it.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT) else it.name
+                }
+            val label = canvas.elements.filterIsInstance<Element.Label>().first { it.text == name }
+            assertTrue(label.x + label.width <= cue.x - 1, name)
+            assertTrue(cue.x + cue.sprite.width <= 375)
+        }
+    }
 
     @Test
     fun `the map is the rasterised world, continents where they belong`() {
@@ -100,7 +155,7 @@ class RegionTabTest {
         val cards = MenuArt.cards.values.maxOf { it.index }
         assertTrue(first.all { it < cards }, "first picks moved: $first")
         assertEquals(listOf(cards + 1, cards + 2), later.sorted())
-        assertEquals(cards + 3, MenuArt.sprites.size)
+        assertEquals(cards + 3, MenuArt.sprites.indexOfFirst { it.name.startsWith("v4_") })
     }
 
     @Test
@@ -118,14 +173,14 @@ class RegionTabTest {
         val picked = layout("eu", emptySet())
         val (x, y) = at(48.0, 10.0)
         assertNull(ClientSim.clickAt(picked, x, y))
-        val rowX = SettingsMenu.X + 20
+        val rowX = SettingsMenu.X + 220
         assertEquals(
             RegionTab.AUTOMATIC,
-            ClientSim.clickAt(picked, rowX, RegionTab.ROW_Y + 13),
+            ClientSim.clickAt(picked, rowX, SettingsRenderer.REGION_CARD_TOP + 17),
             "automatic row clicks while a region is set",
         )
         assertNull(
-            ClientSim.clickAt(canvas, rowX, RegionTab.ROW_Y + 13),
+            ClientSim.clickAt(canvas, rowX, SettingsRenderer.REGION_CARD_TOP + 17),
             "and not while it is already automatic",
         )
     }
@@ -152,28 +207,66 @@ class RegionTabTest {
     @Test fun `no label is painted over`() = variants.forEach(ClientSim::assertNoCoveredText)
 
     @Test
-    fun `the status row's text stays clear of the toggle, in any language`() {
-        val toggle = SettingsMenu.X + MenuArt.ROW_W - 32
+    fun `region value and permanent mode names remain separate in all languages`() {
         for (c in variants) {
             val labels = c.elements.filterIsInstance<Element.Label>()
-            val (label, value) = labels.filter { it.y == RegionTab.ROW_Y + 4 }.sortedBy { it.x }
-            assertTrue(
-                label.x + label.width + 4 <= value.x,
-                "'${label.text}' runs into '${value.text}'",
-            )
-            for (line in listOf(value, labels.single { it.y == RegionTab.ROW_Y + 15 })) {
-                assertTrue(line.x + line.width + 4 <= toggle, "'${line.text}' runs into the toggle")
+            val modes =
+                labels
+                    .filter {
+                        it.y in
+                            SettingsRenderer.REGION_CARD_TOP + 6 until
+                                SettingsRenderer.REGION_CARD_TOP + 24 && it.x >= 207
+                    }
+                    .sortedBy { it.x }
+            assertEquals(2, modes.size)
+            modes.forEachIndexed { index, label ->
+                assertTrue(label.x >= 207 + index * 81)
+                assertTrue(label.x + label.width <= 207 + (index + 1) * 81)
+                assertTrue(
+                    label.y + 8 <=
+                        SettingsRenderer.REGION_CARD_TOP + SettingsRenderer.metrics.cardHeight - 5
+                )
             }
+            assertTrue(modes[0].x + modes[0].width <= modes[1].x)
+            assertTrue(modes[1].x + modes[1].width <= 375)
+            assertEquals(
+                1,
+                c.elements.filterIsInstance<Element.Art>().count {
+                    it.sprite == MenuArt.v4ModeCheck
+                },
+            )
         }
     }
 
     @Test
-    fun `the hint beside the heading leaves the heading room, in any language`() {
-        for (c in variants) {
-            val (heading, hint) =
-                c.elements.filterIsInstance<Element.Label>().filter { it.y == 9 }.sortedBy { it.x }
-            // the hand icon sits 12 px left of the hint
-            assertTrue(heading.x + heading.width + 16 <= hint.x - 12, "'${hint.text}' is too long")
+    fun `the region hint shares the compact heading row without overlap`() {
+        for ((language, text) in texts) {
+            val c = layout(null, text = text)
+            val hint =
+                c.elements.filterIsInstance<Element.Label>().single {
+                    it.text == text(SettingsMessage.REGION_MENU_HINT)
+                }
+            assertTrue(
+                kotlin.math.abs(
+                    hint.y + MenuFonts.inkBounds(hint.text).let { it.y + it.height / 2.0 } - 94.5
+                ) <= .5,
+                language,
+            )
+            val heading =
+                c.elements.filterIsInstance<Element.Label>().single {
+                    it.text == text(SettingsMessage.REGION_MENU_TITLE)
+                }
+            assertTrue(
+                kotlin.math.abs(
+                    heading.y +
+                        MenuFonts.roleInk(heading.text, MenuFonts.Role.SECTION, true).let {
+                            it.y + it.height / 2.0
+                        } - 94.5
+                ) <= .5
+            )
+            assertTrue(heading.x + heading.width + 9 <= hint.x)
+            assertTrue(hint.x >= SettingsMenu.X + 12)
+            assertTrue(hint.x + hint.width <= 375)
         }
     }
 
@@ -182,21 +275,26 @@ class RegionTabTest {
         val dots =
             WorldMap.ZONES.map { WorldMap.project(it.lat, it.lon) }
                 .distinct()
-                .map { (zx, zy) -> listOf(SettingsMenu.X + zx - 1, RegionTab.MAP_Y + zy - 1, 3, 3) }
+                .map { (zx, zy) ->
+                    listOf(SettingsMenu.X + zx - 1, SettingsRenderer.MAP_TOP + zy - 1, 3, 3)
+                }
         for ((language, text) in texts) {
             val tags =
                 Continent.entries.map { continent ->
-                    RegionTab.tagBox(SettingsMenu.X, continent, text(continent.title)).let {
-                        (left, top, width) ->
-                        listOf(left, top, width, MenuArt.PILL_H)
-                    }
+                    RegionTab.tagBox(
+                            SettingsMenu.X,
+                            continent,
+                            text(continent.title),
+                            SettingsRenderer.MAP_TOP,
+                        )
+                        .let { (left, top, width) -> listOf(left, top, width, MenuArt.PILL_H) }
                 }
             val overlaps = { a: List<Int>, b: List<Int> ->
                 a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
             }
             tags.forEachIndexed { i, tag ->
                 assertTrue(
-                    tag[0] >= SettingsMenu.X && tag[0] + tag[2] <= SettingsMenu.X + WorldMap.WIDTH,
+                    tag[0] >= SettingsMenu.X && tag[0] + tag[2] <= 375,
                     "$language: tag $i leaves the map",
                 )
                 assertTrue(dots.none { overlaps(tag, it) }, "$language: tag $i covers a datacentre")
@@ -223,10 +321,10 @@ class RegionTabTest {
     }
 
     @Test
-    fun `the whole settings menu fits a 1080p screen at GUI scale 4`() {
+    fun `the settings width fits and full height scrolls rather than shrinking cards`() {
         // 480 x 270 GUI px, minus the dialog's margins, title bar and button row
         assertTrue(canvas.width <= 480 - 2 * 16, "${canvas.width} px wide")
-        assertTrue(MenuArt.TAB_H <= 270 - 75)
+        assertTrue(canvas.lineCount * 9 > 270 - 75)
     }
 
     @Test

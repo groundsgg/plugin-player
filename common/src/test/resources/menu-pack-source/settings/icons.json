@@ -1,0 +1,110 @@
+{
+  "general": {
+    "entry": "assets/minecraft/textures/item/comparator.png"
+  },
+  "region": {
+    "entry": "assets/minecraft/textures/item/compass_16.png"
+  },
+  "social": {
+    "entry": "assets/minecraft/textures/gui/sprites/spectator/teleport_to_team.png"
+  },
+  "chat": {
+    "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
+    "crop": [
+      4,
+      4,
+      12,
+      12
+    ],
+    "maskNeutralBackground": true
+  },
+  "alerts": {
+    "entry": "assets/minecraft/textures/item/bell.png"
+  },
+  "gameplay": {
+    "entry": "assets/minecraft/textures/item/iron_sword.png"
+  },
+  "language": {
+    "entry": "assets/minecraft/textures/gui/sprites/icon/language.png"
+  },
+  "friend_requests": {
+    "entry": "assets/minecraft/textures/gui/sprites/spectator/teleport_to_team.png"
+  },
+  "private_messages": {
+    "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
+    "crop": [
+      4,
+      4,
+      12,
+      12
+    ],
+    "maskNeutralBackground": true
+  },
+  "party_invites": {
+    "entry": "assets/minecraft/textures/gui/sprites/icon/invite.png"
+  },
+  "global_chat": {
+    "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
+    "crop": [
+      4,
+      4,
+      12,
+      12
+    ],
+    "maskNeutralBackground": true
+  },
+  "party_voice": {
+    "entry": "assets/minecraft/textures/item/goat_horn.png"
+  },
+  "voice_hints": {
+    "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
+    "crop": [
+      0,
+      0,
+      16,
+      16
+    ]
+  },
+  "voice": {
+    "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
+    "crop": [
+      0,
+      0,
+      16,
+      16
+    ]
+  },
+  "mention_sound": {
+    "entry": "assets/minecraft/textures/item/name_tag.png"
+  },
+  "chat_filter": {
+    "entry": "assets/minecraft/textures/item/hopper.png"
+  },
+  "friend_alerts": {
+    "entry": "assets/minecraft/textures/item/bell.png"
+  },
+  "match_sound": {
+    "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
+    "crop": [
+      0,
+      0,
+      16,
+      16
+    ]
+  },
+  "sidebar": {
+    "entry": "assets/minecraft/textures/gui/sprites/icon/news.png"
+  },
+  "particles": {
+    "entry": "assets/minecraft/textures/item/nether_star.png"
+  },
+  "auto_requeue": {
+    "entry": "assets/minecraft/textures/item/repeater.png"
+  },
+  "region_preference": {
+    "entry": "assets/minecraft/textures/item/compass_16.png"
+  },
+  "concept_voice_hints": {
+    "entry": "assets/minecraft/textures/gui/sprites/icon/info.png"
+  }
+}

@@ -5,16 +5,21 @@ import gg.grounds.i18n.SystemMessageRenderer
 import gg.grounds.i18n.Translations
 import gg.grounds.player.settings.PlayerSettingsClient.Flag
 import java.util.Locale
+import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
+import java.util.function.Supplier
 import net.kyori.adventure.audience.Audience
+import net.kyori.adventure.audience.ForwardingAudience
+import net.kyori.adventure.identity.Identity
 import net.kyori.adventure.key.Key
+import net.kyori.adventure.pointer.Pointer
+import net.kyori.adventure.pointer.Pointers
 import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.slf4j.LoggerFactory
@@ -23,13 +28,13 @@ import org.slf4j.LoggerFactory
  * `/settings`: the player's network settings, drawn inside a vanilla dialog body with the
  * grounds-global PackSet's menu fonts.
  *
- * Only settings the network actually stores are offered: the language and the default region
- * (service-player), and whether friend requests and private messages are accepted (service-social).
- * All are read when the menu opens and written on every click. The click updates the menu straight
- * away and the write follows off the tick thread; a failed write puts the old value back and says
- * so.
+ * Stored settings are loaded when the menu opens and written on each accepted change. Preview cards
+ * have no mutation action. The click updates the menu straight away and the write follows off the
+ * tick thread. A failed response leaves the change unconfirmed until the player explicitly checks
+ * the stored value.
  *
- * Language changes update presentation after storage commits; region applies on next login.
+ * Language changes notify the local server and proxy after storage commits; region applies on next
+ * login.
  *
  * The same menu on every server: it builds text and a [SettingsDialog], and [platform] shows it
  * with the engine's own dialog API (Minestom or Paper).
@@ -48,6 +53,13 @@ class SettingsMenu<P : Audience>(
 ) : AutoCloseable {
     private val logger = LoggerFactory.getLogger(SettingsMenu::class.java)
 
+    /** Internal injection point; existing public constructor signatures remain unchanged. */
+    internal var feedbackScheduler: SettingsFeedbackScheduler = ExecutorSettingsFeedbackScheduler()
+        set(value) {
+            field.close()
+            field = value
+        }
+
     private val requests = PlayerSettingsWorkQueue()
     private val tokens = ClickTokens()
     private val sessions = ConcurrentHashMap<UUID, Session<P>>()
@@ -57,16 +69,59 @@ class SettingsMenu<P : Audience>(
         val tokenOwner: UUID = UUID.randomUUID()
         @Volatile var read: Read? = null
         var state: State? = null
+        var uiState = SettingsUiState(Tab.GENERAL)
+        var knownLanguage: SettingsLanguage? = null
+        var languageSource: SettingsLanguage? = null
+    }
+
+    /** Local per-send locale overlay; all delivery and capability checks keep their real owner. */
+    private class FeedbackAudience(val recipient: Audience, locale: Locale) :
+        ForwardingAudience.Single {
+        private val localized =
+            recipient.pointers().toBuilder().withStatic(Identity.LOCALE, locale).build()
+
+        override fun audience(): Audience = recipient
+
+        override fun pointers(): Pointers = localized
+
+        override fun <T : Any> get(pointer: Pointer<T>): Optional<T> = localized.get(pointer)
+
+        override fun <T : Any> getOrDefault(pointer: Pointer<T>, defaultValue: T?): T? =
+            localized.get(pointer).orElse(defaultValue)
+
+        override fun <T : Any> getOrDefaultFrom(
+            pointer: Pointer<T>,
+            defaultValue: Supplier<out T>,
+        ): T = localized.get(pointer).orElseGet(defaultValue)
     }
 
     private class Read(var tab: Tab, var openingShown: Boolean = false)
 
     internal class Change<T>(val value: T)
 
+    internal enum class SaveStatus {
+        IDLE,
+        SAVING,
+        SAVED,
+        UNCONFIRMED,
+        CHECKING,
+    }
+
     internal class Setting<T>(var confirmed: T) {
+        var revision = 0L
+        var latest: Change<T>? = null
+        var status = SaveStatus.IDLE
+        var feedbackGeneration = 0L
+        var feedbackTask: AutoCloseable? = null
         val pending = ArrayDeque<Change<T>>()
         val value: T
-            get() = pending.lastOrNull().let { if (it == null) confirmed else it.value }
+            get() =
+                pending.lastOrNull().let { pending ->
+                    if (pending != null) pending.value
+                    else if (status == SaveStatus.UNCONFIRMED || status == SaveStatus.CHECKING)
+                        requireNotNull(latest).value
+                    else confirmed
+                }
     }
 
     internal class State(
@@ -77,7 +132,7 @@ class SettingsMenu<P : Audience>(
         var tab: Tab = Tab.GENERAL,
         /** Region codes that were up when the menu opened, for the region tab's tooltips. */
         val live: Set<String> = emptySet(),
-        /** Preview toggles of the tabs that have no backend yet; kept for this menu only. */
+        /** Legacy local preview state; read-only preview cards expose no mutation action. */
         val previews: MutableMap<Preview, Boolean> =
             Preview.entries.associateWith { true }.toMutableMap(),
         globalChat: Boolean = true,
@@ -109,8 +164,8 @@ class SettingsMenu<P : Audience>(
     }
 
     /**
-     * The tabs down the left. General, region, social and alerts are persisted. Chat and gameplay
-     * still contain a few preview rows alongside their persisted settings.
+     * The six visible categories. General, region, social and alerts are persisted. Chat and
+     * gameplay still contain a few preview rows alongside their persisted settings.
      */
     enum class Tab(
         internal val label: SettingsMessage,
@@ -118,7 +173,7 @@ class SettingsMenu<P : Audience>(
     ) {
         GENERAL(SettingsMessage.SETTINGS_GENERAL),
         /** The world map ([RegionTab]); `/region` opens the menu here. */
-        REGION(SettingsMessage.REGION_MENU_TITLE),
+        REGION(SettingsMessage.SETTINGS_TAB_REGION),
         SOCIAL(SettingsMessage.SETTINGS_SOCIAL),
         CHAT(SettingsMessage.SETTINGS_TAB_CHAT, listOf(Preview.CHAT_FILTER)),
         ALERTS(SettingsMessage.SETTINGS_TAB_ALERTS),
@@ -131,10 +186,7 @@ class SettingsMenu<P : Audience>(
             Key.key(ClickTokens.NAMESPACE, "menu/settings/tab/${name.lowercase()}")
     }
 
-    /**
-     * A setting shown to try the layout before it has a backend: it toggles in the open menu and
-     * says so in its tooltip, but nothing stores or applies it.
-     */
+    /** A setting with no backend. The renderer shows its read-only preview label and tooltip. */
     internal enum class Preview(val title: SettingsMessage, val hint: SettingsMessage) {
         CHAT_FILTER(
             SettingsMessage.SETTINGS_CHAT_FILTER,
@@ -185,16 +237,22 @@ class SettingsMenu<P : Audience>(
                 sessions.compute(id) { _, prior ->
                     if (prior?.player === player) prior
                     else {
-                        prior?.let { tokens.forget(it.tokenOwner) }
+                        prior?.let {
+                            cancelFeedback(it.state)
+                            tokens.forget(it.tokenOwner)
+                        }
                         Session(player, id)
                     }
                 } ?: return@onOwner
+            session.uiState = SettingsUiState(tab)
+            session.state?.tab = tab
             session.read?.let {
                 it.tab = tab
                 if (showOpening) showOpening(session, it)
                 return@onOwner
             }
             val read = Read(tab)
+            val languageSource = platform.language(player)
             session.read = read
             if (showOpening) showOpening(session, read)
             // Showing the dialog may synchronously close it or replace this connection.
@@ -206,7 +264,7 @@ class SettingsMenu<P : Audience>(
             if (result == null) {
                 session.read = null
                 platform.openFailed(player)
-                messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
+                sendFeedback(session, SettingsMessage.SETTINGS_UNAVAILABLE)
                 return@onOwner
             }
             result.whenComplete { state, failure ->
@@ -217,10 +275,12 @@ class SettingsMenu<P : Audience>(
                     if (failure != null) {
                         logger.warn("Failed to load settings (playerId={})", id, failure)
                         platform.openFailed(player)
-                        messages.send(player, SettingsMessage.SETTINGS_UNAVAILABLE)
+                        sendFeedback(session, SettingsMessage.SETTINGS_UNAVAILABLE)
                     } else {
                         state.tab = read.tab
+                        session.uiState = SettingsUiState(read.tab)
                         session.state = state
+                        rememberLanguage(session, state.language.confirmed, languageSource)
                         show(session, state)
                     }
                 }
@@ -272,13 +332,14 @@ class SettingsMenu<P : Audience>(
             val session =
                 sessions[platform.id(player)]?.takeIf { it.player === player } ?: return@onOwner
             if (key == CLOSE) {
-                session.read = null
-                session.state = null
-                tokens.forget(session.tokenOwner)
-                platform.close(player)
+                closeView(session)
                 return@onOwner
             }
             val action = tokens.consume(session.tokenOwner, key) ?: return@onOwner
+            if (action == SettingsRenderer.CLOSE_MENU) {
+                closeView(session)
+                return@onOwner
+            }
             val state = session.state ?: return@onOwner
             // A click on the visible dialog takes precedence over a pending refresh of that dialog.
             session.read = null
@@ -292,9 +353,78 @@ class SettingsMenu<P : Audience>(
         val player = session.player
         val id = session.id
         when (action) {
-            LANGUAGE_PREVIOUS,
-            LANGUAGE_NEXT -> {
-                val language = step(state.language.value, LANGUAGES.size, action == LANGUAGE_NEXT)
+            in CHECK_ACTIONS -> {
+                when (val original = CHECK_ACTIONS.getValue(action)) {
+                    SettingsRenderer.OPEN_LANGUAGE -> {
+                        val source = platform.language(player)
+                        check(
+                            session,
+                            state,
+                            state.language,
+                            { stored -> rememberLanguage(session, stored, source) },
+                        ) { worker ->
+                            client.sendAsync(client.readPlayerSnapshot(id), worker).thenApply {
+                                languageIndex(it.locale)
+                            }
+                        }
+                    }
+                    RegionTab.AUTOMATIC ->
+                        check(session, state, state.region) { worker ->
+                            client.sendAsync(client.readPlayerSnapshot(id), worker).thenApply {
+                                it.region
+                            }
+                        }
+                    PARTY_VOICE,
+                    VOICE_HINTS -> {
+                        val party = original == PARTY_VOICE
+                        check(session, state, if (party) state.partyVoice else state.voiceHints) {
+                            worker ->
+                            client.sendAsync(client.readSocialSnapshot(id), worker).thenApply {
+                                if (party) it.voice.partyVoice else it.voice.hints
+                            }
+                        }
+                    }
+                    else -> {
+                        val flag = FLAG_ACTIONS.getValue(original)
+                        check(session, state, state.flags.getValue(flag)) { worker ->
+                            if (flag == Flag.SIDEBAR)
+                                client.sendAsync(client.readPlayerSnapshot(id), worker).thenApply {
+                                    it.sidebar
+                                }
+                            else
+                                client.sendAsync(client.readSocialSnapshot(id), worker).thenApply {
+                                    snapshot ->
+                                    when (flag) {
+                                        Flag.FRIEND_REQUESTS -> snapshot.friendRequests
+                                        Flag.PRIVATE_MESSAGES -> snapshot.privateMessages
+                                        Flag.GLOBAL_CHAT -> snapshot.globalChat
+                                        Flag.MENTION_SOUNDS -> snapshot.mentionSounds
+                                        Flag.FRIEND_ALERTS -> snapshot.friendAlerts
+                                        Flag.PARTY_INVITES -> snapshot.partyInvites
+                                        Flag.MATCH_SOUND -> snapshot.matchSounds
+                                        Flag.SIDEBAR -> error("Sidebar belongs to player snapshot")
+                                    }
+                                }
+                        }
+                    }
+                }
+            }
+            SettingsRenderer.OPEN_LANGUAGE -> {
+                session.uiState = session.uiState.copy(modal = SettingsModal.Language)
+                show(session, state)
+            }
+            SettingsRenderer.CLOSE_MODAL -> {
+                session.uiState = session.uiState.copy(modal = null)
+                show(session, state)
+            }
+            in LANGUAGE_ACTIONS -> {
+                if (session.uiState.modal != SettingsModal.Language) return
+                val language = LANGUAGE_ACTIONS.getValue(action)
+                session.uiState = session.uiState.copy(modal = null)
+                if (language == state.language.value) {
+                    show(session, state)
+                    return
+                }
                 val code = LANGUAGES[language].code
                 save(
                     session,
@@ -303,17 +433,20 @@ class SettingsMenu<P : Audience>(
                     language,
                     { client.sendAsync(client.writeLocale(id, code), it) },
                 ) {
+                    rememberLanguage(session, language, platform.language(player))
                     notifySaved(session, "local language") { onLanguageSaved(player, code) }
                     notifySaved(session, "proxy language") {
                         platform.sendPluginMessage(player, LOCALE_CHANNEL, ByteArray(0))
                     }
-                    // The player's effective locale may have changed, even when they followed the
-                    // client.
-                    if (session.state === state) show(session, state)
                 }
+            }
+            SettingsRenderer.MANUAL_REGION -> {
+                session.uiState = session.uiState.copy(choosingManualRegion = true)
+                show(session, state)
             }
             RegionTab.AUTOMATIC,
             in RegionTab.PICKS -> {
+                session.uiState = session.uiState.copy(choosingManualRegion = false)
                 val region = RegionTab.PICKS[action]?.code
                 if (region == state.region.value) show(session, state)
                 else
@@ -390,26 +523,46 @@ class SettingsMenu<P : Audience>(
                         }
                     },
                 ) { committed ->
-                    val previous = state.voice
                     state.partyVoice.confirmed = committed.partyVoice
                     state.voiceHints.confirmed = committed.hints
-                    if (session.state === state && state.voice != previous) show(session, state)
                 }
             }
             else -> {
-                Tab.entries.firstOrNull { it.key == action }?.let { state.tab = it }
-                state.tab.previews
+                Tab.entries
                     .firstOrNull { it.key == action }
-                    ?.let { state.previews[it] = !(state.previews[it] ?: true) }
+                    ?.let {
+                        state.tab = it
+                        session.uiState = SettingsUiState(it)
+                    }
                 show(session, state)
             }
         }
+    }
+
+    private fun closeView(session: Session<P>) {
+        cancelFeedback(session.state)
+        session.read = null
+        session.state = null
+        tokens.forget(session.tokenOwner)
+        platform.close(session.player)
+    }
+
+    private fun sendFeedback(session: Session<P>, key: SettingsMessage) {
+        val current = platform.language(session.player)
+        val known =
+            if (current == session.languageSource) session.knownLanguage ?: current
+            else current ?: session.knownLanguage
+        val locale =
+            if (known?.stored != null) known.effective
+            else current?.client ?: messages.localeOf(session.player)
+        messages.send(FeedbackAudience(session.player, locale), key)
     }
 
     fun forget(player: P) {
         sessions.computeIfPresent(platform.id(player)) { _, session ->
             if (session.player !== player) session
             else {
+                cancelFeedback(session.state)
                 tokens.forget(session.tokenOwner)
                 null
             }
@@ -418,9 +571,13 @@ class SettingsMenu<P : Audience>(
 
     override fun close() {
         closed = true
-        sessions.values.forEach { tokens.forget(it.tokenOwner) }
+        sessions.values.forEach {
+            cancelFeedback(it.state)
+            tokens.forget(it.tokenOwner)
+        }
         sessions.clear()
         requests.close()
+        feedbackScheduler.close()
     }
 
     private fun registered(session: Session<P>): Boolean =
@@ -460,26 +617,133 @@ class SettingsMenu<P : Audience>(
     ) {
         val result = requests.submit(session.id, write)
         if (result == null) {
-            messages.send(session.player, SettingsMessage.SETTINGS_SAVE_BUSY)
+            sendFeedback(session, SettingsMessage.SETTINGS_SAVE_BUSY)
             show(session, state)
             return
         }
+        invalidateFeedback(setting)
         val change = Change(value)
         setting.pending.addLast(change)
+        setting.latest = change
+        setting.revision++
+        setting.status = SaveStatus.SAVING
         show(session, state)
         result.whenComplete { committed, failure ->
             onSession(session) {
                 setting.pending.remove(change)
                 if (failure == null) {
                     setting.confirmed = value
+                    if (setting.latest === change) setting.status = SaveStatus.SAVED
                     afterCommit(committed)
+                    if (setting.latest === change && session.state === state)
+                        scheduleSavedFeedback(session, state, setting, change)
                 } else {
-                    logger.warn("Failed to save setting (playerId={})", session.id, failure)
-                    messages.send(session.player, SettingsMessage.SETTINGS_SAVE_FAILED)
-                    if (session.state === state) show(session, state)
+                    if (setting.latest === change) {
+                        setting.status = SaveStatus.UNCONFIRMED
+                        if (session.read == null) {
+                            if (session.state === state)
+                                sendFeedback(session, SettingsMessage.SETTINGS_SAVE_FAILED)
+                            else if (session.state == null)
+                                sendFeedback(session, SettingsMessage.SETTINGS_SAVE_FAILED_CLOSED)
+                        }
+                    }
+                    logger.warn("Setting save unconfirmed (playerId={})", session.id, failure)
                 }
+                if (session.state === state) show(session, state)
             }
         }
+    }
+
+    private fun invalidateFeedback(setting: Setting<*>) {
+        setting.feedbackGeneration++
+        setting.feedbackTask?.close()
+        setting.feedbackTask = null
+    }
+
+    private fun cancelFeedback(state: State?) {
+        if (state == null) return
+        (listOf(state.language, state.region, state.partyVoice, state.voiceHints) +
+                state.flags.values)
+            .forEach(::invalidateFeedback)
+    }
+
+    private fun <T> scheduleSavedFeedback(
+        session: Session<P>,
+        state: State,
+        setting: Setting<T>,
+        change: Change<T>,
+    ) {
+        invalidateFeedback(setting)
+        val generation = setting.feedbackGeneration
+        val revision = setting.revision
+        setting.feedbackTask =
+            feedbackScheduler.schedule(2000) {
+                onSession(session) {
+                    if (
+                        session.state !== state ||
+                            setting.feedbackGeneration != generation ||
+                            setting.revision != revision ||
+                            setting.latest !== change ||
+                            setting.status != SaveStatus.SAVED ||
+                            setting.pending.isNotEmpty()
+                    )
+                        return@onSession
+                    setting.feedbackTask = null
+                    setting.status = SaveStatus.IDLE
+                    // Tab/modal revisions do not own persistence feedback. Redraw only the current
+                    // UI.
+                    if (session.read == null) show(session, state)
+                }
+            }
+    }
+
+    /** An explicit check shares the player's FIFO lane but never submits a write. */
+    private fun <T> check(
+        session: Session<P>,
+        state: State,
+        setting: Setting<T>,
+        afterRead: (T) -> Unit = {},
+        read: (Executor) -> CompletableFuture<T>,
+    ) {
+        if (setting.status != SaveStatus.UNCONFIRMED || setting.pending.isNotEmpty()) return
+        val revision = setting.revision
+        val result =
+            requests.submit(session.id) { worker ->
+                if (registered(session) && session.state === state) read(worker)
+                else CompletableFuture.failedFuture(CancellationException())
+            }
+        if (result == null) {
+            sendFeedback(session, SettingsMessage.SETTINGS_SAVE_BUSY)
+            show(session, state)
+            return
+        }
+        setting.status = SaveStatus.CHECKING
+        show(session, state)
+        result.whenComplete { stored, failure ->
+            onSession(session) {
+                if (session.state !== state || session.read != null || setting.revision != revision)
+                    return@onSession
+                if (failure == null) {
+                    setting.confirmed = stored
+                    setting.latest = null
+                    setting.status = SaveStatus.IDLE
+                    afterRead(stored)
+                } else {
+                    setting.status = SaveStatus.UNCONFIRMED
+                    logger.warn("Setting check failed (playerId={})", session.id, failure)
+                }
+                show(session, state)
+            }
+        }
+    }
+
+    /** Local opening presentation only; a changed platform snapshot takes precedence. */
+    private fun rememberLanguage(session: Session<P>, index: Int, source: SettingsLanguage?) {
+        val stored = LANGUAGES[index].code
+        val client = source?.client ?: messages.localeOf(session.player)
+        session.languageSource = source
+        session.knownLanguage =
+            SettingsLanguage(stored, stored?.let(Locale::forLanguageTag) ?: client, client)
     }
 
     private fun showOpening(session: Session<P>, read: Read) {
@@ -487,10 +751,15 @@ class SettingsMenu<P : Audience>(
         read.openingShown = true
         session.state = null
         tokens.forget(session.tokenOwner)
-        val language = platform.language(session.player)
+        val current = platform.language(session.player)
+        val language =
+            if (current == session.languageSource) session.knownLanguage ?: current else current
         val text = textFor(messages, language?.effective ?: messages.localeOf(session.player))
         val canvas = openingLayout(read.tab, text, language?.let { languageIndex(it.stored) })
-        platform.showOpening(session.player, dialog(canvas, { it }, text))
+        platform.showOpening(
+            session.player,
+            dialog(canvas, tokens.revision(session.tokenOwner), text),
+        )
     }
 
     private fun show(session: Session<P>, state: State) {
@@ -504,7 +773,11 @@ class SettingsMenu<P : Audience>(
             )
         platform.show(
             player,
-            dialog(layout(state, text), tokens.revision(session.tokenOwner), text),
+            dialog(
+                SettingsRenderer.render(state, session.uiState, SettingsRenderer.metrics, text),
+                tokens.revision(session.tokenOwner),
+                text,
+            ),
         )
     }
 
@@ -537,7 +810,9 @@ class SettingsMenu<P : Audience>(
             Translations.forBundleWithSystemRenderer(
                 "gg.grounds.player.settings.messages",
                 SettingsMenu::class.java.classLoader,
-                SystemMessageRenderer.withLogoReadiness(chatFontReady),
+                SystemMessageRenderer.withLogoReadiness { audience ->
+                    chatFontReady((audience as? FeedbackAudience)?.recipient ?: audience)
+                },
                 prefix = Prefix.category("Settings"),
             )
 
@@ -558,10 +833,8 @@ class SettingsMenu<P : Audience>(
         private const val LOCALE_CHANNEL = "grounds:locale"
         /** The same for plugin-chat and the global chat setting. */
         private const val CHAT_SETTINGS_CHANNEL = "grounds:chat-settings"
-        private val LANGUAGE_PREVIOUS: Key =
-            Key.key(ClickTokens.NAMESPACE, "menu/settings/language/previous")
-        private val LANGUAGE_NEXT: Key =
-            Key.key(ClickTokens.NAMESPACE, "menu/settings/language/next")
+        private val LANGUAGE_ACTIONS =
+            LANGUAGES.indices.associateBy(SettingsRenderer::languageChoice)
         private val FRIEND_REQUESTS: Key =
             Key.key(ClickTokens.NAMESPACE, "menu/settings/friend-requests")
         private val PRIVATE_MESSAGES: Key =
@@ -581,6 +854,16 @@ class SettingsMenu<P : Audience>(
                 SIDEBAR to Flag.SIDEBAR,
             ) + Alert.entries.associate { it.key to it.flag }
 
+        private val CHECK_ACTIONS =
+            (FLAG_ACTIONS.keys +
+                    listOf(
+                        SettingsRenderer.OPEN_LANGUAGE,
+                        RegionTab.AUTOMATIC,
+                        PARTY_VOICE,
+                        VOICE_HINTS,
+                    ))
+                .associateBy(SettingsRenderer::checkAction)
+
         /**
          * Extra body width beyond the canvas. The client wraps body text at less than the declared
          * width, and a canvas line reaches the full canvas width while laying out its click spans;
@@ -588,22 +871,9 @@ class SettingsMenu<P : Audience>(
          */
         private const val BODY_SLACK = 32
 
-        // vanilla GUI text: dark grey without shadow on the panel, white with shadow on rows
+        // The unconfirmed opening state uses the same dark panel text as the ready renderer.
         private val DARK: TextColor = TextColor.color(0x404040)
-        // the divider's colour, dark enough to read on the light panel without a shadow
-        private val ACCENT: TextColor = TextColor.color(0x1f6f69)
-        /** The content panel starts right of the tabs; its rows sit 9 px in. */
-        private const val CX = MenuArt.NAV_W + 2
-        internal const val X = CX + 9
-        /** Row width: as wide as the region map, the widest content. */
-        private const val W = MenuArt.ROW_W
-        private const val NAV_X = 6
-        // rows on the 9 px grid, one free line between them
-        private const val ROW_Y = 36
-        private const val ROW_PITCH = 27
-
-        private fun step(index: Int, size: Int, forward: Boolean) =
-            Math.floorMod(index + if (forward) 1 else -1, size)
+        internal const val X = 13
 
         /**
          * A stored tag such as `de-DE` matches by language; anything unknown shows as the client's.
@@ -618,212 +888,41 @@ class SettingsMenu<P : Audience>(
             if (code == null) text(SettingsMessage.SETTINGS_NEAREST)
             else REGION_NAMES[code]?.let(text) ?: code.uppercase()
 
-        /**
-         * Tabs down the left, the open tab's settings on the right: a heading in the accent colour
-         * over a rule, then its rows (label white, current value yellow).
-         */
-        internal fun layout(state: State, text: (SettingsMessage) -> String): BodyCanvas {
-            // Every tab is the region tab's size, so switching tabs never resizes the dialog. +2: a
-            // glyph advances one px past its art, and the running width must never exceed the body
-            val c = frame()
-            nav(c, state.tab, text)
-            section(c, text(state.tab.label), 9)
-            when (state.tab) {
-                Tab.GENERAL -> general(c, state.language.value, text)
-                Tab.REGION -> RegionTab.draw(c, X, state.region.value, state.live, text)
-                Tab.SOCIAL -> social(c, state, text)
-                Tab.CHAT -> {
-                    toggleRow(
-                        c,
-                        y = ROW_Y,
-                        title = text(SettingsMessage.SETTINGS_GLOBAL_CHAT),
-                        description = text(SettingsMessage.SETTINGS_GLOBAL_CHAT_HINT),
-                        text = text,
-                        on = state.flags.getValue(Flag.GLOBAL_CHAT).value,
-                        action = GLOBAL_CHAT,
-                    )
-                    toggleRow(
-                        c,
-                        y = ROW_Y + ROW_PITCH,
-                        title = text(SettingsMessage.SETTINGS_PARTY_VOICE),
-                        description = text(SettingsMessage.SETTINGS_PARTY_VOICE_HINT),
-                        text = text,
-                        on = state.voice.partyVoice,
-                        action = PARTY_VOICE,
-                    )
-                    toggleRow(
-                        c,
-                        y = ROW_Y + 2 * ROW_PITCH,
-                        title = text(SettingsMessage.SETTINGS_VOICE_HINTS),
-                        description = text(SettingsMessage.SETTINGS_VOICE_HINTS_HINT),
-                        text = text,
-                        on = state.voice.hints,
-                        action = VOICE_HINTS,
-                    )
-                    infoRow(
-                        c,
-                        y = ROW_Y + 3 * ROW_PITCH,
-                        title = text(SettingsMessage.SETTINGS_VOICE),
-                        value = voiceName(state.voiceStatus, text),
-                        description = text(SettingsMessage.SETTINGS_VOICE_HINT),
-                    )
-                    toggleRow(
-                        c,
-                        y = ROW_Y + 4 * ROW_PITCH,
-                        title = text(SettingsMessage.SETTINGS_MENTION_SOUND),
-                        description = text(SettingsMessage.SETTINGS_MENTION_SOUND_HINT),
-                        text = text,
-                        on = state.flags.getValue(Flag.MENTION_SOUNDS).value,
-                        action = MENTION_SOUNDS,
-                    )
-                    previews(c, state, text, first = 5)
-                }
-                Tab.GAMEPLAY -> {
-                    toggleRow(
-                        c,
-                        y = ROW_Y,
-                        title = text(SettingsMessage.SETTINGS_SIDEBAR),
-                        description = text(SettingsMessage.SETTINGS_SIDEBAR_HINT),
-                        text = text,
-                        on = state.flags.getValue(Flag.SIDEBAR).value,
-                        action = SIDEBAR,
-                    )
-                    previews(c, state, text, first = 1)
-                }
-                Tab.ALERTS ->
-                    Alert.entries.forEachIndexed { i, alert ->
-                        toggleRow(
-                            c,
-                            ROW_Y + i * ROW_PITCH,
-                            text(alert.title),
-                            text(alert.hint),
-                            state.flags.getValue(alert.flag).value,
-                            alert.key,
-                            text,
-                        )
-                    }
-            }
-            return c
-        }
-
-        /** The open tab's preview rows, from row [first] down. */
-        private fun previews(
-            c: BodyCanvas,
-            state: State,
-            text: (SettingsMessage) -> String,
-            first: Int,
-        ) {
-            state.tab.previews.forEachIndexed { i, preview ->
-                toggleRow(
-                    c,
-                    y = ROW_Y + (first + i) * ROW_PITCH,
-                    title = text(preview.title),
-                    description = text(preview.hint),
-                    text = text,
-                    on = state.previews[preview] ?: true,
-                    action = preview.key,
-                    note = text(SettingsMessage.SETTINGS_PREVIEW_ONLY),
-                )
-            }
-        }
-
-        private fun frame() =
-            BodyCanvas(CX + MenuArt.REGION_W + 2, MenuArt.TAB_H).apply {
-                art(MenuArt.navPanel3, 0, 0)
-                art(MenuArt.contentLeft, CX, 0)
-                art(MenuArt.contentRight, CX + MenuArt.REGION_W / 2, 0)
-            }
+        internal fun layout(state: State, text: (SettingsMessage) -> String): BodyCanvas =
+            SettingsRenderer.render(
+                state,
+                SettingsUiState(state.tab),
+                SettingsRenderer.metrics,
+                text,
+            )
 
         internal fun openingLayout(
             tab: Tab,
             text: (SettingsMessage) -> String,
             language: Int? = null,
         ): BodyCanvas =
-            frame().apply {
-                nav(this, tab, text, enabled = false)
-                section(this, text(tab.label), 9)
-                if (tab == Tab.GENERAL && language != null) {
-                    general(this, language, text)
-                    // The value is confirmed; actions wait for the full, fresh snapshot.
-                    elements.removeAll { it is Element.Hit }
-                } else {
-                    label(
-                        text(SettingsMessage.SETTINGS_LOADING),
-                        X + 6,
-                        ROW_Y + 5,
-                        NamedTextColor.GRAY,
-                    )
-                }
-            }
-
-        private fun nav(
-            c: BodyCanvas,
-            selectedTab: Tab,
-            text: (SettingsMessage) -> String,
-            enabled: Boolean = true,
-        ) {
-            Tab.entries.forEachIndexed { i, tab ->
-                val y = 9 + i * ROW_PITCH
-                val selected = tab == selectedTab
-                val label = text(tab.label)
-                c.art(if (selected) MenuArt.navSelected else MenuArt.navButton, NAV_X, y)
-                c.label(
-                    label,
-                    NAV_X + (MenuArt.NAV_BUTTON_W - MenuFonts.textWidth(label)) / 2 + 1,
-                    y + 5,
-                    if (selected) DARK else NamedTextColor.WHITE,
-                    shadow = !selected,
+            SettingsRenderer.render(
+                    State(language ?: 0, null, true, true, tab = tab),
+                    SettingsUiState(tab),
+                    SettingsRenderer.metrics,
+                    text,
                 )
-                if (enabled)
-                    c.hit(
-                        NAV_X,
-                        y,
-                        MenuArt.NAV_BUTTON_W,
-                        18,
-                        tab.key,
-                        Component.text(label, NamedTextColor.GRAY),
-                    )
-            }
-        }
-
-        private fun general(c: BodyCanvas, language: Int, text: (SettingsMessage) -> String) {
-            choiceRow(
-                c,
-                y = ROW_Y,
-                title = text(SettingsMessage.SETTINGS_LANGUAGE),
-                value =
-                    LANGUAGES[language].let {
-                        if (it.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
-                        else it.name
-                    },
-                description = text(SettingsMessage.SETTINGS_LANGUAGE_HINT),
-                note = text(SettingsMessage.SETTINGS_LANGUAGE_NOTE),
-                text = text,
-                previous = LANGUAGE_PREVIOUS,
-                next = LANGUAGE_NEXT,
-            )
-        }
-
-        private fun social(c: BodyCanvas, state: State, text: (SettingsMessage) -> String) {
-            toggleRow(
-                c,
-                y = ROW_Y,
-                title = text(SettingsMessage.SETTINGS_FRIEND_REQUESTS),
-                description = text(SettingsMessage.SETTINGS_FRIEND_REQUESTS_HINT),
-                text = text,
-                on = state.flags.getValue(Flag.FRIEND_REQUESTS).value,
-                action = FRIEND_REQUESTS,
-            )
-            toggleRow(
-                c,
-                y = ROW_Y + ROW_PITCH,
-                title = text(SettingsMessage.SETTINGS_PRIVATE_MESSAGES),
-                description = text(SettingsMessage.SETTINGS_PRIVATE_MESSAGES_HINT),
-                text = text,
-                on = state.flags.getValue(Flag.PRIVATE_MESSAGES).value,
-                action = PRIVATE_MESSAGES,
-            )
-        }
+                .apply {
+                    elements.removeAll {
+                        it is Element.Hit && it.action != SettingsRenderer.CLOSE_MENU
+                    }
+                    if (language == null) {
+                        val top = SettingsRenderer.metrics.contentTop
+                        elements.removeAll { it is Element.Label && it.y >= top }
+                        label(
+                            text(SettingsMessage.SETTINGS_LOADING),
+                            49,
+                            top + 18,
+                            DARK,
+                            shadow = false,
+                        )
+                    }
+                }
 
         /** The voice row's value: where the player's voice is, or why there is none. */
         internal fun voiceName(status: VoiceStatus?, text: (SettingsMessage) -> String): String =
@@ -832,110 +931,6 @@ class SettingsMenu<P : Audience>(
                 !status.connected -> text(SettingsMessage.SETTINGS_VOICE_DISCONNECTED)
                 else -> status.group ?: text(SettingsMessage.SETTINGS_VOICE_NEARBY)
             }
-
-        /** A heading on the grid line itself (dy 0), with its rule on the next line's top. */
-        private fun section(c: BodyCanvas, title: String, y: Int) {
-            c.label(title, X - 1, y, ACCENT, shadow = false)
-            // the rule spans a wide row: two of the 220 px ones, overlapping
-            c.art(MenuArt.divider, X, y + MenuFonts.LINE_HEIGHT)
-            c.art(MenuArt.divider, X + MenuArt.ROW_W - 220, y + MenuFonts.LINE_HEIGHT)
-        }
-
-        /** A wide row strip, drawn as its two halves. */
-        private fun row(c: BodyCanvas, y: Int) {
-            c.art(MenuArt.rowWideLeft, X, y)
-            c.art(MenuArt.rowWideRight, X + MenuArt.ROW_W / 2, y)
-        }
-
-        private fun choiceRow(
-            c: BodyCanvas,
-            y: Int,
-            title: String,
-            value: String,
-            description: String,
-            note: String,
-            previous: Key,
-            next: Key,
-            text: (SettingsMessage) -> String,
-        ) {
-            row(c, y)
-            c.label(title, X + 6, y + 5)
-            c.label(value, X + W - 42 - MenuFonts.textWidth(value), y + 5, NamedTextColor.YELLOW)
-            c.hit(
-                X,
-                y,
-                W - 38,
-                18,
-                null, // tooltip only, the arrows change it
-                Component.text()
-                    .append(Component.text(description, NamedTextColor.GRAY))
-                    .append(Component.newline())
-                    .append(Component.text(note, NamedTextColor.DARK_GRAY))
-                    .build(),
-            )
-            c.art(MenuArt.arrowLeft, X + W - 36, y + 2)
-            c.hit(
-                X + W - 37,
-                y,
-                16,
-                18,
-                previous,
-                Component.text(text(SettingsMessage.SETTINGS_PREVIOUS), NamedTextColor.GRAY),
-            )
-            c.art(MenuArt.arrowRight, X + W - 18, y + 2)
-            c.hit(
-                X + W - 19,
-                y,
-                16,
-                18,
-                next,
-                Component.text(text(SettingsMessage.SETTINGS_NEXT), NamedTextColor.GRAY),
-            )
-        }
-
-        /** A row that only shows a value: nothing to click, the tooltip explains it. */
-        private fun infoRow(
-            c: BodyCanvas,
-            y: Int,
-            title: String,
-            value: String,
-            description: String,
-        ) {
-            row(c, y)
-            c.label(title, X + 6, y + 5)
-            c.label(value, X + W - 8 - MenuFonts.textWidth(value), y + 5, NamedTextColor.YELLOW)
-            c.hit(X, y, W, 18, null, Component.text(description, NamedTextColor.GRAY))
-        }
-
-        private fun toggleRow(
-            c: BodyCanvas,
-            y: Int,
-            title: String,
-            description: String,
-            on: Boolean,
-            action: Key,
-            text: (SettingsMessage) -> String,
-            /** A third tooltip line, for previews that are not stored. */
-            note: String? = null,
-        ) {
-            row(c, y)
-            c.label(title, X + 6, y + 5)
-            c.art(if (on) MenuArt.toggleOn else MenuArt.toggleOff, X + W - 32, y + 2)
-            val tooltip =
-                Component.text()
-                    .append(Component.text(description, NamedTextColor.GRAY))
-                    .append(Component.newline())
-                    .append(
-                        if (on)
-                            Component.text(text(SettingsMessage.SETTINGS_ON), NamedTextColor.GREEN)
-                        else Component.text(text(SettingsMessage.SETTINGS_OFF), NamedTextColor.RED)
-                    )
-            if (note != null) {
-                tooltip.append(Component.newline())
-                tooltip.append(Component.text(note, NamedTextColor.DARK_GRAY))
-            }
-            c.hit(X, y, W, 18, action, tooltip.build())
-        }
 
         internal fun dialog(
             canvas: BodyCanvas,

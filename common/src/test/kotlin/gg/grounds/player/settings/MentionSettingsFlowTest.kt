@@ -62,6 +62,7 @@ class MentionSettingsFlowTest {
             nodes(dialog.body).first {
                 val hover = it.hoverEvent()?.value() as? Component
                 hover != null &&
+                    plain.serialize(hover).contains("click to") &&
                     plain.serialize(hover).startsWith("Play a sound") &&
                     it.clickEvent() != null
             }
@@ -124,10 +125,11 @@ class MentionSettingsFlowTest {
         val token = temporary.resolve("token")
         Files.writeString(token, "test-workload-token")
         return SettingsMenu(
-            platform,
-            PlayerSettingsClient(backend.url, backend.url, token),
-            SettingsMenu.messages { false },
-        )
+                platform,
+                PlayerSettingsClient(backend.url, backend.url, token),
+                SettingsMenu.messages { false },
+            )
+            .also { it.feedbackScheduler = ControlledFeedbackScheduler() }
     }
 
     @Test
@@ -148,6 +150,7 @@ class MentionSettingsFlowTest {
                     "grounds:chat-settings" to 0,
                     platform.refreshes.poll(5, TimeUnit.SECONDS),
                 )
+                platform.dialog() // Positive confirmation refresh, before reopening.
                 menu.forget(player)
                 menu.open(player, SettingsMenu.Tab.CHAT)
                 menu.onClick(player, mentionClick(platform.dialog()))
@@ -165,7 +168,7 @@ class MentionSettingsFlowTest {
     }
 
     @Test
-    fun `failed save rolls back and never announces a setting change`() {
+    fun `failed response keeps attempted value unconfirmed and never announces a setting change`() {
         Backend().use { backend ->
             backend.fail = true
             val platform = Platform()
@@ -176,14 +179,14 @@ class MentionSettingsFlowTest {
                 platform.dialog()
                 assertEquals(true, backend.writes.poll(5, TimeUnit.SECONDS))
                 assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
-                val restored = platform.dialog()
+                val unconfirmed = platform.dialog()
                 assertTrue(platform.refreshes.isEmpty())
                 backend.fail = false
-                menu.onClick(player, mentionClick(restored))
+                menu.onClick(player, mentionClick(unconfirmed))
                 assertEquals(
-                    true,
+                    false,
                     backend.writes.poll(5, TimeUnit.SECONDS),
-                    "Failed ON must have rolled back to OFF",
+                    "Unconfirmed attempted ON must toggle OFF",
                 )
                 assertEquals(
                     "grounds:chat-settings" to 0,

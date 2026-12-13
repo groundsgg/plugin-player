@@ -9,12 +9,18 @@ import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.TextDecoration
 
 /** Something placed on the canvas, in panel pixels (origin top-left). */
 internal sealed interface Element {
     val y: Int
 
-    data class Art(val sprite: MenuSprite, val x: Int, override val y: Int) : Element
+    data class Art(
+        val sprite: MenuSprite,
+        val x: Int,
+        override val y: Int,
+        val tint: TextColor = NamedTextColor.WHITE,
+    ) : Element
 
     data class Label(
         val text: String,
@@ -24,9 +30,14 @@ internal sealed interface Element {
         val shadow: Boolean = true,
         /** Drawn twice the size in [MenuFonts.TITLE]; only on a line's top (y a multiple of 9). */
         val title: Boolean = false,
+        val bold: Boolean = false,
+        val role: MenuFonts.Role? = null,
     ) : Element {
         val width: Int
-            get() = if (title) MenuFonts.titleWidth(text) else MenuFonts.textWidth(text)
+            get() =
+                if (role != null) MenuFonts.roleWidth(text, role, bold)
+                else if (title) MenuFonts.titleWidth(text, bold)
+                else MenuFonts.textWidth(text, bold)
     }
 
     /**
@@ -63,8 +74,77 @@ internal sealed interface Element {
  */
 internal class BodyCanvas(val width: Int, private val height: Int) {
     internal val elements = mutableListOf<Element>()
+    private val modals = mutableListOf<Modal>()
+
+    private data class Modal(
+        val x: Int,
+        val y: Int,
+        val w: Int,
+        val h: Int,
+        val elements: List<Element>,
+    ) {
+        fun intersects(left: Int, top: Int, right: Int, bottom: Int) =
+            x < right && left < x + w && y < bottom && top < y + h
+
+        fun clip(hit: Element.Hit): Element.Hit? {
+            val left = maxOf(hit.x, x)
+            val top = maxOf(hit.y, y)
+            val right = minOf(hit.x + hit.w, x + w)
+            val bottom = minOf(hit.y + hit.h, y + h)
+            return if (left < right && top < bottom)
+                hit.copy(x = left, y = top, w = right - left, h = bottom - top)
+            else null
+        }
+    }
 
     fun art(sprite: MenuSprite, x: Int, y: Int) = apply { elements += Element.Art(sprite, x, y) }
+
+    /** Opaque tiled surface, partitioned around a future popup before modal masking. */
+    fun fill(rect: UiRect, tile: MenuSprite, edge: MenuSprite, cutout: UiRect? = null) = apply {
+        require(
+            rect.y % 9 == 0 && rect.height >= 0 && rect.height % tile.height == 0 && rect.width >= 0
+        )
+        require(edge.width == 1 && edge.height == tile.height)
+        require(cutout == null || (cutout.y % 9 == 0 && cutout.height % 9 == 0))
+        for (y in rect.y until rect.y + rect.height step tile.height) {
+            val spans =
+                if (cutout != null && y < cutout.y + cutout.height && cutout.y < y + tile.height) {
+                    listOf(
+                        rect.x to minOf(rect.x + rect.width, cutout.x),
+                        maxOf(rect.x, cutout.x + cutout.width) to rect.x + rect.width,
+                    )
+                } else listOf(rect.x to rect.x + rect.width)
+            for ((left, right) in spans) {
+                var x = left
+                while (x + tile.width <= right) {
+                    art(tile, x, y)
+                    x += tile.width
+                }
+                while (x < right) {
+                    art(edge, x, y)
+                    x++
+                }
+            }
+        }
+    }
+
+    /** Multiplies existing colors; dark text stays dark and colored artwork keeps its hue. */
+    fun tintBase(art: TextColor, text: TextColor) = apply {
+        elements.replaceAll { element ->
+            when (element) {
+                is Element.Art -> element.copy(tint = multiply(element.tint, art))
+                is Element.Label -> element.copy(color = multiply(element.color, text))
+                is Element.Hit -> element
+            }
+        }
+    }
+
+    private fun multiply(color: TextColor, factor: TextColor): TextColor =
+        TextColor.color(
+            color.red() * factor.red() / 255,
+            color.green() * factor.green() / 255,
+            color.blue() * factor.blue() / 255,
+        )
 
     fun label(
         text: String,
@@ -73,10 +153,50 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         color: TextColor = NamedTextColor.WHITE,
         shadow: Boolean = true,
         title: Boolean = false,
-    ) = apply { elements += Element.Label(text, x, y, color, shadow, title) }
+        bold: Boolean = false,
+        role: MenuFonts.Role? = null,
+    ) = apply { elements += Element.Label(text, x, y, color, shadow, title, bold, role) }
+
+    /** Centers painted pixels, rather than a provider's line box or trailing advance. */
+    fun centeredLabel(
+        text: String,
+        rect: UiRect,
+        color: TextColor = NamedTextColor.WHITE,
+        bold: Boolean = false,
+        role: MenuFonts.Role? = null,
+        shadow: Boolean = false,
+    ) = apply {
+        val ink =
+            if (role == null) MenuFonts.inkBounds(text, bold)
+            else MenuFonts.roleInk(text, role, bold)
+        label(
+            text,
+            rect.x + (rect.width - ink.width - if (shadow) MenuFonts.SHADOW_OFFSET else 0) / 2 -
+                ink.x,
+            rect.y + (rect.height - ink.height - if (shadow) MenuFonts.SHADOW_OFFSET else 0) / 2 -
+                ink.y,
+            color,
+            shadow = shadow,
+            bold = bold,
+            role = role,
+        )
+    }
 
     fun hit(x: Int, y: Int, w: Int, h: Int, action: Key?, hover: Component? = null) = apply {
         elements += Element.Hit(x, y, w, h, action, hover)
+    }
+
+    /**
+     * Add an explicit top layer. Its rectangle masks intersecting visuals and blocks all base hits.
+     */
+    fun modal(x: Int, y: Int, w: Int, h: Int, content: BodyCanvas.() -> Unit) = apply {
+        require(w > 0 && h > 0) { "modal bounds must be positive" }
+        require(y % MenuFonts.LINE_HEIGHT == 0 && h % MenuFonts.LINE_HEIGHT == 0) {
+            "modal vertical bounds must align to ${MenuFonts.LINE_HEIGHT}px hit rows"
+        }
+        val layer = BodyCanvas(width, height).apply(content)
+        require(layer.modals.isEmpty()) { "nested modal layers are not supported" }
+        modals += Modal(x, y, w, h, layer.elements.toList())
     }
 
     val lineCount: Int
@@ -104,8 +224,13 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         // x ranges collide.
         var cursor = 0
         val claimed = mutableListOf<Element.Hit>()
-        elements
-            .filterIsInstance<Element.Hit>()
+        val hits =
+            if (modals.isEmpty()) elements.filterIsInstance<Element.Hit>()
+            else
+                modals.flatMap { modal ->
+                    modal.elements.filterIsInstance<Element.Hit>().mapNotNull(modal::clip)
+                }
+        hits
             .filter { it.y < bottom && it.y + it.h > top }
             .sortedByDescending { minOf(bottom, it.y + it.h) - maxOf(top, it.y) }
             .forEach { hit ->
@@ -121,27 +246,60 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         out += space(-width)
         cursor = 0
 
-        // 2. visuals anchored on this line, art under text
-        val anchored = elements.filter { it !is Element.Hit && it.y in top until bottom }
-        for (e in anchored.sortedBy { if (it is Element.Art) 0 else 1 }) {
-            val dy = e.y - top
+        // A modal backdrop is emitted entirely on the first body line. Its absolute-Y fonts
+        // keep the same glyph pixels/advances while every popup row draws strictly afterwards.
+        val passes =
+            if (modals.isEmpty())
+                listOf(
+                    false to
+                        elements
+                            .filter { it !is Element.Hit && it.y in top until bottom }
+                            .sortedBy { if (it is Element.Art) 0 else 1 }
+                )
+            else
+                listOf(
+                    true to
+                        if (line == 0)
+                            elements
+                                .filter { it !is Element.Hit }
+                                .sortedWith(
+                                    compareBy<Element> { it.y / 9 }
+                                        .thenBy { if (it is Element.Art) 0 else 1 }
+                                )
+                        else emptyList(),
+                    false to
+                        modals
+                            .flatMap { it.elements }
+                            .filter { it !is Element.Hit && it.y in top until bottom }
+                            .sortedBy { if (it is Element.Art) 0 else 1 },
+                )
+        for ((backdrop, anchored) in passes) for (e in anchored) {
+            val dy = if (backdrop) e.y else e.y - top
             when (e) {
                 is Element.Art -> {
                     out += space(e.x - cursor)
                     out +=
-                        Component.text(e.sprite.glyph(dy).toString())
-                            .font(MenuFonts.ART)
-                            .color(NamedTextColor.WHITE)
+                        Component.text(e.sprite.glyph(if (backdrop) 0 else dy).toString())
+                            .font(if (backdrop) ModalBackdropFonts.art(e.y) else MenuFonts.ART)
+                            .color(e.tint)
                             .shadowColor(ShadowColor.none())
                     cursor = e.x + e.sprite.advance
                 }
                 is Element.Label -> {
                     out += space(e.x - cursor)
-                    require(!e.title || dy == 0) {
+                    require(!e.title || backdrop || dy == 0) {
                         "a title sits on a line's top, not ${dy}px into it"
                     }
-                    val font = if (e.title) MenuFonts.TITLE else MenuFonts.text(dy)
-                    val label = Component.text(e.text).font(font).color(e.color)
+                    val font =
+                        if (backdrop) ModalBackdropFonts.text(e.role, e.title, e.y)
+                        else
+                            e.role?.let { MenuFonts.roleFont(it, dy) }
+                                ?: if (e.title) MenuFonts.TITLE else MenuFonts.text(dy)
+                    val label =
+                        Component.text(e.text)
+                            .font(font)
+                            .color(e.color)
+                            .decoration(TextDecoration.BOLD, e.bold)
                     out += if (e.shadow) label else label.shadowColor(ShadowColor.none())
                     cursor = e.x + e.width
                 }
@@ -153,6 +311,21 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         out += space(width - cursor)
         return out.filter { it !is TextComponent || it.content().isNotEmpty() }
     }
+
+    /** Unmasked scene layers, used to verify a true backdrop-first native draw pass. */
+    internal fun drawingLayers(): List<List<Element>> =
+        listOf(elements.toList()) +
+            modals.map { modal ->
+                modal.elements.mapNotNull { element ->
+                    if (element is Element.Hit) modal.clip(element) else element
+                }
+            }
+
+    /** Complete painter layers; opaque foreground pixels, rather than element deletion, occlude. */
+    internal fun visualLayers(): List<List<Element>> =
+        drawingLayers().map { layer -> layer.filter { it !is Element.Hit } }
+
+    internal fun visualElements(): List<Element> = visualLayers().flatten()
 
     private fun space(px: Int): Component = Component.text(MenuFonts.move(px)).font(MenuFonts.SPACE)
 

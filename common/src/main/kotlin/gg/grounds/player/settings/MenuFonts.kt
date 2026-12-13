@@ -17,19 +17,80 @@ import net.kyori.adventure.key.Key
  */
 internal object MenuFonts {
     const val LINE_HEIGHT = 9
+    // Relative to vanilla ASCII metrics; the supported accented provider is height 12/ascent 10.
+    const val TEXT_TOP_OVERHANG = 3
+    const val TEXT_BOTTOM_OVERHANG = 1
+    const val TITLE_GLYPH_HEIGHT = 16
+    const val TITLE_TOP_OVERHANG = 6
+    const val TITLE_BOTTOM_OVERHANG = 2
+    const val SHADOW_OFFSET = 1
+    const val BOLD_OFFSET = 1
 
     val SPACE: Key = Key.key("grounds", "menu/space")
     val ART: Key = Key.key("grounds", "menu/art")
 
     /**
-     * Vanilla's ASCII glyphs at twice the size (a bitmap provider with `height` 16 over the 8 px
-     * cells), for headings. Sits on a line's top and reaches 16 px down.
+     * Vanilla's Latin bitmap glyphs at twice their provider size, for headings. ASCII reaches 16 px
+     * down; accented providers extend within the title overhang bounds above and below.
      */
     val TITLE: Key = Key.key("grounds", "menu/title")
 
     fun text(dy: Int): Key {
         require(dy in 0 until LINE_HEIGHT) { "dy $dy outside a line" }
         return Key.key("grounds", "menu/text_$dy")
+    }
+
+    enum class Role(val size: Int) {
+        HEADER(12),
+        LABEL(9),
+        HINT(8),
+        SECTION(10),
+    }
+
+    fun roleFont(role: Role, dy: Int): Key =
+        Key.key("grounds", "menu/concept_${role.name.lowercase()}_$dy")
+
+    private val roleMetrics by lazy {
+        Role.entries.associateWith { role ->
+            checkNotNull(javaClass.getResourceAsStream("role-${role.name.lowercase()}-metrics.txt"))
+                .bufferedReader()
+                .useLines { lines ->
+                    lines
+                        .filter { it.isNotBlank() && !it.startsWith("#") }
+                        .associate { line ->
+                            val f = line.split(' ')
+                            f[0].toInt(16) to f.drop(1).map(String::toInt)
+                        }
+                }
+        }
+    }
+
+    fun roleWidth(value: String, role: Role, bold: Boolean = false): Int =
+        value
+            .codePoints()
+            .map { cp -> roleMetrics.getValue(role).getValue(cp)[0] + if (bold) 1 else 0 }
+            .sum()
+
+    fun roleInk(value: String, role: Role, bold: Boolean = false): UiRect {
+        var cursor = 0
+        val boxes =
+            value.codePoints().toArray().asIterable().mapNotNull { cp ->
+                val m = roleMetrics.getValue(role).getValue(cp)
+                val box =
+                    if (m[3] > 0) UiRect(cursor + m[1], m[2], m[3] + if (bold) 1 else 0, m[4])
+                    else null
+                cursor += m[0] + if (bold) 1 else 0
+                box
+            }
+        if (boxes.isEmpty()) return UiRect(0, 0, 0, 0)
+        val x = boxes.minOf { it.x }
+        val y = boxes.minOf { it.y }
+        return UiRect(
+            x,
+            y,
+            boxes.maxOf { it.x + it.width } - x,
+            boxes.maxOf { it.y + it.height } - y,
+        )
     }
 
     private const val POWERS = 9 // 1 .. 256
@@ -54,11 +115,52 @@ internal object MenuFonts {
     /** Codepoints a label may use: Basic Latin, Latin-1 and Latin Extended-A. */
     val LABEL_RANGE = 0x20..0x17F
 
-    /**
-     * Glyph advances of vanilla's default font over [LABEL_RANGE], measured from the 26.3 client
-     * jar by `MenuPack` and checked in, so the server never needs the jar.
-     */
+    /** Painted glyph bounds generated from the pinned Vanilla textures, independent of advances. */
+    private val ink: Map<Int, UiRect> by lazy {
+        val stream = checkNotNull(javaClass.getResourceAsStream("ink-bounds.txt"))
+        stream.bufferedReader().useLines { lines ->
+            lines
+                .filter { it.isNotBlank() && !it.startsWith("#") }
+                .associate { line ->
+                    val fields = line.split(' ')
+                    fields[0].toInt(16) to
+                        UiRect(
+                            fields[1].toInt(),
+                            fields[2].toInt(),
+                            fields[3].toInt(),
+                            fields[4].toInt(),
+                        )
+                }
+        }
+    }
+
+    /** Visible bitmap ink, including bold overprint but excluding advance-only trailing space. */
+    fun inkBounds(text: String, bold: Boolean = false): UiRect {
+        var cursor = 0
+        val boxes = mutableListOf<UiRect>()
+        for (cp in text.codePoints().toArray()) {
+            val box = ink[cp] ?: error("no menu ink metrics for U+%04X".format(cp))
+            if (box.width > 0)
+                boxes +=
+                    box.copy(x = box.x + cursor, width = box.width + if (bold) BOLD_OFFSET else 0)
+            cursor += textWidth(String(Character.toChars(cp)), bold)
+        }
+        if (boxes.isEmpty()) return UiRect(0, 0, 0, 0)
+        val x = boxes.minOf { it.x }
+        val y = boxes.minOf { it.y }
+        return UiRect(
+            x,
+            y,
+            boxes.maxOf { it.x + it.width } - x,
+            boxes.maxOf { it.y + it.height } - y,
+        )
+    }
+
+    /** Pinned Vanilla advances over [LABEL_RANGE]; the server never needs the client jar. */
     private val advances: Map<Int, Int> by lazy { table("advances.txt") }
+
+    /** Membership in the shipped advances table, including holes inside the supported range. */
+    fun hasGlyph(codePoint: Int): Boolean = advances.containsKey(codePoint)
 
     private val titleAdvances: Map<Int, Int> by lazy { table("title-advances.txt") }
 
@@ -81,24 +183,29 @@ internal object MenuFonts {
      * outside the table: it would render as a missing-glyph box and silently break the width of the
      * whole line.
      */
-    fun textWidth(s: String): Int =
+    fun textWidth(s: String, bold: Boolean = false): Int =
         s.codePoints()
             .map { cp ->
-                advances[cp]
-                    ?: throw IllegalArgumentException(
-                        "no menu glyph for U+%04X in \"%s\"".format(cp, s)
-                    )
+                val advance =
+                    advances[cp]
+                        ?: throw IllegalArgumentException(
+                            "no menu glyph for U+%04X in %s".format(cp, s)
+                        )
+                // GlyphInfo.getAdvance(boolean) adds the default 1px bold offset, including spaces.
+                advance + if (bold) BOLD_OFFSET else 0
             }
             .sum()
 
-    /** Advance of [s] in [TITLE]. ASCII only; anything else throws, like [textWidth]. */
-    fun titleWidth(s: String): Int =
+    /** Advance of [s] in [TITLE]. Latin label range; anything else throws, like [textWidth]. */
+    fun titleWidth(s: String, bold: Boolean = false): Int =
         s.codePoints()
             .map { cp ->
-                titleAdvances[cp]
-                    ?: throw IllegalArgumentException(
-                        "no title glyph for U+%04X in \"%s\"".format(cp, s)
-                    )
+                val advance =
+                    titleAdvances[cp]
+                        ?: throw IllegalArgumentException(
+                            "no title glyph for U+%04X in %s".format(cp, s)
+                        )
+                advance + if (bold) BOLD_OFFSET else 0
             }
             .sum()
 }

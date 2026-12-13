@@ -18,6 +18,14 @@ import org.junit.jupiter.api.Test
 class MenuPackTest {
 
     @Test
+    fun `visible ink bounds match the pinned client`() {
+        val path = Path.of("src/main/resources/gg/grounds/player/settings/ink-bounds.txt")
+        val expected = MenuPack.inkBoundsTable()
+        if (System.getenv("MENU_PACK_UPDATE") == "1") Files.writeString(path, expected)
+        assertEquals(expected, Files.readString(path))
+    }
+
+    @Test
     fun `the advances table matches the client jar`() {
         val path = Path.of("src/main/resources/gg/grounds/player/settings/advances.txt")
         val expected = MenuPack.advancesTable()
@@ -41,7 +49,11 @@ class MenuPackTest {
                 (0 until image.width).last { x ->
                     (0 until image.height).any { y -> image.getRGB(x, y) ushr 24 != 0 }
                 }
-            assertEquals(sprite.advance, rightmost + 2, sprite.name)
+            assertEquals(
+                sprite.advance,
+                (0.5f + (rightmost + 1) * sprite.height.toFloat() / image.height).toInt() + 1,
+                sprite.name,
+            )
         }
     }
 
@@ -49,6 +61,14 @@ class MenuPackTest {
     @Test
     fun `writes the pack, every sprite within the PackSet's artwork limit`() {
         val out = Path.of("build/menu-pack")
+        Files.createDirectories(out.resolve("licenses"))
+        Files.writeString(
+            out.resolve("licenses/stale-generator-notice.txt"),
+            "Obsolete generated notice",
+        )
+        Files.walk(out).use { paths ->
+            paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+        }
         val sums = StringBuilder()
         for ((path, bytes) in MenuPack.files().toSortedMap()) {
             if (path.endsWith(".png"))
@@ -63,5 +83,18 @@ class MenuPackTest {
             sums.append("$sha  $path (${bytes.size} bytes)\n")
         }
         Files.writeString(out.resolve("SHA256SUMS"), sums)
+        val exported =
+            Files.walk(out).use { paths ->
+                paths
+                    .filter { Files.isRegularFile(it) }
+                    .map { out.relativize(it).toString().replace('\\', '/') }
+                    .toList()
+                    .toSet()
+            }
+        assertEquals(
+            MenuPack.files().keys + "SHA256SUMS",
+            exported,
+            "Export contains stale files from an earlier generator",
+        )
     }
 }

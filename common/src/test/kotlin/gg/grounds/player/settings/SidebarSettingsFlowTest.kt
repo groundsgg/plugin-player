@@ -65,6 +65,7 @@ class SidebarSettingsFlowTest {
             nodes(dialog.body).first {
                 val hover = it.hoverEvent()?.value() as? Component
                 hover != null &&
+                    plain.serialize(hover).contains("click to") &&
                     plain.serialize(hover).startsWith("Show your sidebar") &&
                     it.clickEvent() != null
             }
@@ -126,11 +127,12 @@ class SidebarSettingsFlowTest {
         val token = temporary.resolve("token")
         Files.writeString(token, "test-workload-token")
         return SettingsMenu(
-            platform,
-            PlayerSettingsClient(backend.url, backend.url, token),
-            SettingsMenu.messages { false },
-            onSidebarSaved = { _, enabled -> platform.visibility.add(enabled) },
-        )
+                platform,
+                PlayerSettingsClient(backend.url, backend.url, token),
+                SettingsMenu.messages { false },
+                onSidebarSaved = { _, enabled -> platform.visibility.add(enabled) },
+            )
+            .also { it.feedbackScheduler = ControlledFeedbackScheduler() }
     }
 
     @Test
@@ -148,6 +150,7 @@ class SidebarSettingsFlowTest {
                     "Stored OFF must toggle ON",
                 )
                 assertEquals(true, platform.visibility.poll(5, TimeUnit.SECONDS))
+                platform.dialog() // Positive confirmation refresh, before reopening.
                 menu.forget(player)
                 menu.open(player, SettingsMenu.Tab.GAMEPLAY)
                 menu.onClick(player, sidebarClick(platform.dialog()))
@@ -162,7 +165,7 @@ class SidebarSettingsFlowTest {
     }
 
     @Test
-    fun `failed save rolls back and never announces a setting change`() {
+    fun `failed response keeps attempted value unconfirmed and never announces a setting change`() {
         Backend().use { backend ->
             backend.fail = true
             val platform = Platform()
@@ -175,23 +178,23 @@ class SidebarSettingsFlowTest {
                 val feedback =
                     plain.serialize(checkNotNull(player.errors.poll(5, TimeUnit.SECONDS)))
                 assertTrue("Your change could not be confirmed" in feedback)
-                assertTrue("Open your settings again" in feedback)
-                val restored = platform.dialog()
+                assertTrue("Check value" in feedback)
+                val unconfirmed = platform.dialog()
                 assertTrue(platform.visibility.isEmpty())
                 backend.fail = false
-                menu.onClick(player, sidebarClick(restored))
+                menu.onClick(player, sidebarClick(unconfirmed))
                 assertEquals(
-                    true,
+                    false,
                     backend.writes.poll(5, TimeUnit.SECONDS),
-                    "Failed ON must have rolled back to OFF",
+                    "Unconfirmed attempted ON must toggle OFF",
                 )
-                assertEquals(true, platform.visibility.poll(5, TimeUnit.SECONDS))
+                assertEquals(false, platform.visibility.poll(5, TimeUnit.SECONDS))
             }
         }
     }
 
     @Test
-    fun `two failed queued clicks restore the last committed value`() {
+    fun `two unconfirmed queued clicks preserve the latest attempted value`() {
         Backend().use { backend ->
             backend.enabled = true
             backend.fail = true
@@ -211,18 +214,20 @@ class SidebarSettingsFlowTest {
                 platform.dialog()
                 release.countDown()
                 assertEquals(true, backend.writes.poll(5, TimeUnit.SECONDS))
-                var restored: SettingsDialog? = null
-                repeat(2) {
-                    assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
-                    restored = platform.dialog()
-                }
+                var unconfirmed: SettingsDialog? = null
+                repeat(2) { unconfirmed = platform.dialog() }
+                assertNotNull(player.errors.poll(5, TimeUnit.SECONDS))
+                assertTrue(
+                    player.errors.isEmpty(),
+                    "Only the latest unconfirmed write offers Check value",
+                )
                 assertTrue(platform.visibility.isEmpty())
                 backend.fail = false
-                menu.onClick(player, sidebarClick(checkNotNull(restored)))
+                menu.onClick(player, sidebarClick(checkNotNull(unconfirmed)))
                 assertEquals(
                     false,
                     backend.writes.poll(5, TimeUnit.SECONDS),
-                    "Both saves failed: stored ON must toggle OFF",
+                    "Both responses failed: latest attempted ON must toggle OFF",
                 )
                 assertEquals(false, platform.visibility.poll(5, TimeUnit.SECONDS))
             }
