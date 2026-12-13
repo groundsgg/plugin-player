@@ -11,14 +11,18 @@ class SettingsSaveFeedbackTest {
     @TempDir lateinit var temporary: Path
     private val plain = PlainTextComponentSerializer.plainText()
 
-    private fun text(dialog: SettingsDialog) = plain.serialize(dialog.body)
+    private fun text(dialog: SettingsDialog) =
+        plain
+            .serialize(dialog.body)
+            .filterNot { it.code in 0xE000..0xF8FF }
+            .replace(Regex("\\s+"), " ")
 
     @Test
     fun `pending then confirmed status occupies existing hint without changing height`() {
         SettingsFlowFixture(temporary).use { f ->
             f.hold = true
             val main = f.open(SettingsMenu.Tab.SOCIAL)
-            val pending = f.click(main, 290, 110)
+            val pending = f.click(main, 330, 126)
             f.entered.get(5, TimeUnit.SECONDS)
             assertTrue(text(pending).contains("Saving"))
             assertFalse(text(pending).contains("Saved"))
@@ -34,8 +38,8 @@ class SettingsSaveFeedbackTest {
         SettingsFlowFixture(temporary).use { f ->
             f.loseResponse = true
             val main = f.open()
-            val popup = f.click(main, 230, 117)
-            f.click(popup, 120, 185)
+            val popup = f.click(main, 320, 126)
+            f.click(popup, 120, 162)
             val uncertain = f.dialog()
             assertTrue(text(uncertain).contains("Wert prüfen"))
             assertTrue(text(uncertain).contains("Deutsch"))
@@ -62,7 +66,7 @@ class SettingsSaveFeedbackTest {
             assertTrue(text(uncertain).contains("Europe"))
             assertTrue(text(uncertain).contains("Check value"))
             assertFalse(text(uncertain).contains("Saved"))
-            val checking = f.click(uncertain, 80, 260)
+            val checking = f.click(uncertain, 80, SettingsRenderer.REGION_CARD_TOP + 18)
             assertTrue(text(checking).contains("Checking"))
             val checked = f.dialog()
             assertTrue(text(checked).contains("Automatic"))
@@ -89,7 +93,7 @@ class SettingsSaveFeedbackTest {
                     readEntered.complete(Unit)
                     readRelease.get(5, TimeUnit.SECONDS)
                 }
-                val checking = f.click(uncertain, 80, 260)
+                val checking = f.click(uncertain, 80, SettingsRenderer.REGION_CARD_TOP + 18)
                 readEntered.get(5, TimeUnit.SECONDS)
                 f.beforeWrite = { _, _ ->
                     writeEntered.complete(Unit)
@@ -182,7 +186,7 @@ class SettingsSaveFeedbackTest {
             val english = java.util.Locale.ENGLISH
             f.platformLanguage = SettingsLanguage("en", english)
             f.loseResponse = true
-            f.click(f.click(f.open(), 230, 117), 120, 185)
+            f.click(f.click(f.open(), 320, 126), 120, 162)
             val uncertain = f.dialog()
             f.click(uncertain, 80, 120)
             f.dialog()
@@ -265,7 +269,7 @@ class SettingsSaveFeedbackTest {
                     readEntered.complete(Unit)
                     readRelease.get(5, TimeUnit.SECONDS)
                 }
-                val checking = f.click(uncertain, 80, 260)
+                val checking = f.click(uncertain, 80, SettingsRenderer.REGION_CARD_TOP + 18)
                 readEntered.get(5, TimeUnit.SECONDS)
                 val stale = f.token(checking, "General")
                 f.menu.onClick(f.current, checking.close)

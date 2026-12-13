@@ -171,7 +171,12 @@ internal class SettingsFlowFixture(temporary: Path) : AutoCloseable {
 
     fun pick(dialog: SettingsDialog, latitude: Double, longitude: Double): SettingsDialog {
         val (x, y) = WorldMap.project(latitude, longitude)
-        return click(dialog, 13 + x, SettingsRenderer.MAP_TOP + y)
+        // The displayed map includes its source sea border and is scaled332×132 to366×146.
+        return click(
+            dialog,
+            9 + (x + 1) * 366 / 332,
+            SettingsRenderer.MAP_TOP + (y + 1) * 146 / 132,
+        )
     }
 
     fun nextWrite(): Pair<String, String> = checkNotNull(writes.poll(5, TimeUnit.SECONDS))

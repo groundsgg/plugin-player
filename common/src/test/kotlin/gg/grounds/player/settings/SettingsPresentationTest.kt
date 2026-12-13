@@ -104,7 +104,7 @@ class SettingsPresentationTest {
             (0 until 6).map { SettingsLayout.cardBounds(it, metrics).height }.distinct().single(),
         )
         val columns = SettingsLayout.columns(0, metrics)
-        assertEquals(192, columns.text.width)
+        assertEquals(238, columns.text.width)
         assertEquals(50, columns.value.width)
     }
 }

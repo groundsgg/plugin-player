@@ -25,6 +25,7 @@ enum class SettingsMessage(
     SETTINGS_SOCIAL("settings.menu.social"),
     SETTINGS_LANGUAGE("settings.menu.language"),
     SETTINGS_LANGUAGE_HINT("settings.menu.language.hint"),
+    SETTINGS_LANGUAGE_CHOOSE("settings.menu.language.choose"),
     SETTINGS_LANGUAGE_NOTE("settings.menu.language.note"),
     SETTINGS_CLIENT_DEFAULT_HINT("settings.menu.client-default.hint"),
     SETTINGS_CLIENT_DEFAULT("settings.menu.client-default"),

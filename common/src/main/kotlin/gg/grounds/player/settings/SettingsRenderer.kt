@@ -25,12 +25,12 @@ internal object SettingsRenderer {
             "menu/settings/check/" + action.value().substringAfter("menu/"),
         )
 
-    val LANGUAGE_POPUP = UiRect(88, 108, 180, 153)
+    val LANGUAGE_POPUP = UiRect(75, 36, 234, 207)
     val MANUAL_REGION: Key = Key.key(ClickTokens.NAMESPACE, "menu/region/manual")
-    const val MAP_TOP = 108
-    const val REGION_CARD_TOP = 243
-    private val ink = TextColor.color(0x282828)
-    private val muted = TextColor.color(0x505050)
+    const val MAP_TOP = 117
+    const val REGION_CARD_TOP = 270
+    private val ink = TextColor.color(0x101010)
+    private val muted = TextColor.color(0x404040)
     val metrics: MenuMetrics by lazy {
         val translations =
             Translations.forBundle(
@@ -62,6 +62,7 @@ internal object SettingsRenderer {
             else metrics
         val cards = SettingsPresentation.cards(ui.tab)
         val popup = if (ui.modal == SettingsModal.Language) LANGUAGE_POPUP else opaquePopup
+        val baseHeight = SettingsLayout.height(cards.size, pageMetrics)
         val height =
             maxOf(
                 SettingsLayout.height(cards.size, pageMetrics),
@@ -70,67 +71,63 @@ internal object SettingsRenderer {
             )
         val c = BodyCanvas(metrics.canvasWidth, height)
         val frameWidth = c.width - 1
+        val frameHeight = baseHeight
         surface(
             c,
             UiRect(3, 9, frameWidth - 6, 27),
-            MenuArt.v4HeaderTall,
-            MenuArt.v4HeaderTallEdge,
+            MenuArt.materialHeader,
+            MenuArt.materialHeaderEdge,
             MenuArt.v4Header,
             MenuArt.v4HeaderEdge,
             popup,
         )
         surface(
             c,
-            UiRect(0, 36, frameWidth, 27),
-            MenuArt.v4FrameFillTall,
-            MenuArt.v4FrameFillTallEdge,
+            UiRect(0, 36, frameWidth, 72),
+            MenuArt.alignedNavigation,
+            MenuArt.alignedNavigationEdge,
             MenuArt.v4FrameFill,
             MenuArt.v4FrameFillEdge,
             popup,
         )
-        surface(
-            c,
-            UiRect(0, 63, frameWidth, 36),
-            MenuArt.v4CompactFrameFill,
-            MenuArt.v4CompactFrameFillEdge,
-            MenuArt.v4FrameFill,
-            MenuArt.v4FrameFillEdge,
-            popup,
-        )
-        c.fill(UiRect(0, 99, frameWidth, 9), MenuArt.v4FrameFill, MenuArt.v4FrameFillEdge, popup)
         val occupied =
             cards.indices.map { SettingsLayout.cardBounds(it, pageMetrics) }.toMutableList()
-        if (ui.tab == SettingsMenu.Tab.REGION) occupied += UiRect(12, 99, 332, 144)
+        if (ui.tab == SettingsMenu.Tab.REGION) occupied += UiRect(7, 108, 370, 162)
         popup?.let { occupied += it }
-        fillOutside(c, UiRect(0, 99, frameWidth, height - 108), occupied)
+        fillOutside(c, UiRect(0, 108, frameWidth, frameHeight - 117), occupied)
         c.fill(
             UiRect(9, 0, frameWidth - 18, 9),
-            MenuArt.v4CompactFrameTop,
-            MenuArt.v4InventoryTopEdge,
+            MenuArt.materialTop,
+            MenuArt.materialTopEdge,
             popup,
         )
         c.fill(
-            UiRect(9, height - 9, frameWidth - 18, 9),
+            UiRect(9, frameHeight - 9, frameWidth - 18, 9),
             MenuArt.v4CompactFrameBottom,
             MenuArt.v4InventoryBottomEdge,
             popup,
         )
-        for (y in 9 until height - 9 step 9) {
+        for (y in 9 until frameHeight - 9 step 9) {
             c.art(MenuArt.v4CompactFrameLeft, 0, y)
             c.art(MenuArt.v4CompactFrameRight, c.width - 4, y)
         }
-        c.art(MenuArt.v4InventoryTopLeft, 0, 0)
-        c.art(MenuArt.v4InventoryTopRight, frameWidth - 9, 0)
-        c.art(MenuArt.v4InventoryBottomLeft, 0, height - 9)
-        c.art(MenuArt.v4InventoryBottomRight, frameWidth - 9, height - 9)
+        c.art(MenuArt.materialTopLeft, 0, 0)
+        c.art(MenuArt.materialTopRight, frameWidth - 9, 0)
+        c.art(MenuArt.v4InventoryBottomLeft, 0, frameHeight - 9)
+        c.art(MenuArt.v4InventoryBottomRight, frameWidth - 9, frameHeight - 9)
         val title = text(SettingsMessage.SETTINGS_TITLE)
-        c.centeredLabel(title, UiRect(3, 9, c.width - 7, 27), NamedTextColor.WHITE, bold = true)
-        c.art(MenuArt.v4Close, c.width - 31, 9)
+        c.centeredLabel(
+            title,
+            UiRect(3, 3, c.width - 7, 31),
+            NamedTextColor.WHITE,
+            role = MenuFonts.Role.HEADER,
+        )
+        c.art(MenuArt.materialClose, c.width - 31, 9)
         c.hit(
             c.width - 31,
             9,
             18,
-            18,
+            27,
             CLOSE_MENU,
             Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
         )
@@ -141,7 +138,7 @@ internal object SettingsRenderer {
                 else ui.tab.label
             ),
             13,
-            81,
+            90,
             ink,
             shadow = false,
             bold = true,
@@ -149,28 +146,25 @@ internal object SettingsRenderer {
         if (ui.tab == SettingsMenu.Tab.REGION) {
             surface(
                 c,
-                UiRect(12, 99, 332, 144),
-                MenuArt.v4MapBackdrop,
-                MenuArt.v4MapBackdropEdge,
+                UiRect(7, 108, 370, 162),
+                MenuArt.conceptMapBackdrop,
+                MenuArt.conceptMapBackdropEdge,
                 MenuArt.v4FrameFill,
                 MenuArt.v4FrameFillEdge,
                 popup,
             )
-            RegionTab.draw(
+            RegionTab.drawConcept(
                 c,
-                13,
+                9,
+                MAP_TOP,
                 state.region.value,
                 state.live,
                 text,
-                mapY = MAP_TOP,
-                showStatus = false,
-                mapHint =
-                    text(
-                        if (ui.choosingManualRegion) SettingsMessage.REGION_CHOOSE_CONTINENT
-                        else SettingsMessage.REGION_MENU_HINT
-                    ),
-                showPointer = false,
-                hintY = 81,
+                text(
+                    if (ui.choosingManualRegion) SettingsMessage.REGION_CHOOSE_CONTINENT
+                    else SettingsMessage.REGION_MENU_HINT
+                ),
+                90,
             )
         }
         cards.forEachIndexed { index, card ->
@@ -179,7 +173,7 @@ internal object SettingsRenderer {
             cardBackground(c, bounds, popup)
             val safeBand = bounds.y + ((bounds.height / 27 - 1) / 2).coerceAtLeast(0) * 27
             c.art(
-                MenuArt.v4Icons.getValue(icon(card.title)),
+                MenuArt.conceptIcons.getValue(icon(card.title)),
                 columns.icon.x,
                 if (bounds.height > 45) safeBand + 3 else columns.icon.y,
             )
@@ -191,8 +185,11 @@ internal object SettingsRenderer {
                         .value
                 else null
             val title = text(card.title) + (regionValue?.let { ": $it" } ?: "")
-            val textWidth = SettingsLayout.textWidth(card)
-            val titleLines = wrap(title, textWidth, bold = true)
+            val textWidth =
+                if (card is SettingsCard.LanguageChoice)
+                    bounds.width - 37 - languageField(state.language.value, text).width - 18
+                else SettingsLayout.textWidth(card)
+            val titleLines = wrap(title, textWidth, bold = true, role = MenuFonts.Role.LABEL)
             val setting =
                 when {
                     card is SettingsCard.LanguageChoice -> state.language
@@ -219,6 +216,7 @@ internal object SettingsRenderer {
                 wrap(
                     text(statusKey ?: SettingsPresentation.compactHint(card)).replace("…", "..."),
                     textWidth,
+                    role = MenuFonts.Role.HINT,
                 )
             if (statusKey != null) {
                 val action =
@@ -261,36 +259,38 @@ internal object SettingsRenderer {
                     null,
                     Component.text(text(card.hint)),
                 )
-            val first = bounds.y + (bounds.height - (titleLines.size + hintLines.size) * 9) / 2 + 1
+            val first =
+                bounds.y + (bounds.height - 5 - (titleLines.size + hintLines.size) * 10) / 2 + 1
             (titleLines + hintLines).forEachIndexed { line, value ->
                 c.label(
                     value,
                     columns.text.x,
                     if (bounds.height > 45) bounds.y + 3 + (line / 2) * 27 + (line % 2) * 9
-                    else first + line * 9,
+                    else first + line * 10,
                     if (line < titleLines.size) ink else muted,
                     shadow = false,
                     bold = line < titleLines.size,
+                    role = if (line < titleLines.size) MenuFonts.Role.LABEL else MenuFonts.Role.HINT,
                 )
             }
             if (ui.tab == SettingsMenu.Tab.REGION) region(c, state, ui, bounds, text)
             else
                 when (card) {
                     is SettingsCard.LanguageChoice -> {
-                        val name =
-                            SettingsMenu.LANGUAGES[state.language.value].let {
-                                if (it.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
-                                else it.name
-                            }
-                        val choiceY = bounds.y + 9
-                        c.art(MenuArt.v4CompactLanguage, bounds.x + 204, choiceY)
-                        c.centeredLabel(name, UiRect(bounds.x + 204, choiceY, 113, 18))
-                        c.art(MenuArt.v4LanguageChevron, bounds.x + 320, choiceY + 5)
+                        val field = languageField(state.language.value, text)
+                        val choiceY = bounds.y + 6
+                        val choiceX = bounds.x + bounds.width - 9 - field.width
+                        c.art(field.sprite, choiceX, choiceY)
+                        c.centeredLabel(
+                            field.name,
+                            UiRect(choiceX + 4, choiceY, field.width - 21, 18),
+                        )
+                        c.art(MenuArt.v4LanguageChevron, bounds.x + bounds.width - 20, choiceY + 5)
                         c.hit(
-                            bounds.x + 204,
-                            choiceY,
-                            126,
-                            18,
+                            choiceX,
+                            bounds.y,
+                            field.width,
+                            36,
                             OPEN_LANGUAGE,
                             Component.text(text(SettingsMessage.SETTINGS_LANGUAGE)),
                         )
@@ -303,12 +303,9 @@ internal object SettingsRenderer {
                                 else -> state.flags.getValue(requireNotNull(card.flag)).value
                             }
                         val labelWidth =
-                            MenuFonts.textWidth(
-                                text(
-                                    if (on) SettingsMessage.SETTINGS_ON_LABEL
-                                    else SettingsMessage.SETTINGS_OFF_LABEL
-                                ),
-                                true,
+                            maxOf(
+                                MenuFonts.textWidth(text(SettingsMessage.SETTINGS_ON_LABEL), true),
+                                MenuFonts.textWidth(text(SettingsMessage.SETTINGS_OFF_LABEL), true),
                             )
                         val control =
                             columns.control.copy(
@@ -319,7 +316,7 @@ internal object SettingsRenderer {
                             if (on) MenuArt.toggleOn else MenuArt.toggleOff,
                             control.x,
                             if (bounds.height > 45) safeBand + 6
-                            else bounds.y + (bounds.height - 14) / 2,
+                            else bounds.y + (bounds.height - 5 - 14) / 2,
                         )
                         val value =
                             text(
@@ -330,7 +327,7 @@ internal object SettingsRenderer {
                             value,
                             control.x + 34,
                             if (bounds.height > 45) safeBand + 9
-                            else bounds.y + (bounds.height - 8) / 2,
+                            else bounds.y + (bounds.height - 5 - 8) / 2,
                             ink,
                             shadow = false,
                             bold = true,
@@ -362,7 +359,7 @@ internal object SettingsRenderer {
                                 text(SettingsMessage.SETTINGS_PREVIEW_LABEL),
                                 text(SettingsMessage.SETTINGS_PREVIEW_ONLY),
                             ),
-                            UiRect(bounds.x + 253, bounds.y, 68, bounds.height),
+                            UiRect(bounds.x + bounds.width - 77, bounds.y, 68, bounds.height),
                             muted,
                         )
                     is SettingsCard.VoiceStatus -> {
@@ -383,7 +380,12 @@ internal object SettingsRenderer {
                                     ),
                                     SettingsMenu.voiceName(status, text),
                                 )
-                        value(c, display, UiRect(bounds.x + 253, bounds.y, 68, bounds.height), ink)
+                        value(
+                            c,
+                            display,
+                            UiRect(bounds.x + bounds.width - 77, bounds.y, 68, bounds.height),
+                            ink,
+                        )
                     }
                 }
         }
@@ -403,54 +405,97 @@ internal object SettingsRenderer {
 
     private fun languagePopup(c: BodyCanvas, selected: Int, text: (SettingsMessage) -> String) {
         val p = LANGUAGE_POPUP
-        c.fill(p.copy(height = 27), MenuArt.v4HeaderTall, MenuArt.v4HeaderTallEdge)
-        c.fill(p.copy(y = p.y + 27, height = 9), MenuArt.v4FrameFill, MenuArt.v4FrameFillEdge)
-        c.fill(UiRect(p.x, p.y + 36, 18, 90), MenuArt.v4FrameFill, MenuArt.v4FrameFillEdge)
-        c.fill(UiRect(p.x + 162, p.y + 36, 18, 90), MenuArt.v4FrameFill, MenuArt.v4FrameFillEdge)
+        c.fill(p.copy(height = 27), MenuArt.materialPopupHeader, MenuArt.materialPopupHeaderEdge)
         c.fill(
-            p.copy(y = p.y + 126, height = p.height - 126),
-            MenuArt.v4FrameFill,
-            MenuArt.v4FrameFillEdge,
+            p.copy(y = p.y + 27, height = p.height - 27),
+            MenuArt.conceptPopupBody,
+            MenuArt.conceptPopupBodyEdge,
         )
+        val popupTitle = text(SettingsMessage.SETTINGS_LANGUAGE)
+        val popupTitleInk = MenuFonts.roleInk(popupTitle, MenuFonts.Role.HEADER)
         c.label(
-            text(SettingsMessage.SETTINGS_LANGUAGE),
-            p.x + 9,
-            p.y + 9,
+            popupTitle,
+            p.x + 33,
+            p.y + 3 + (22 - popupTitleInk.height) / 2 - popupTitleInk.y,
             NamedTextColor.WHITE,
             shadow = false,
-            title = true,
+            role = MenuFonts.Role.HEADER,
         )
-        c.art(MenuArt.v4Close, p.x + p.width - 27, p.y + 9)
+        wrap(
+                text(SettingsMessage.SETTINGS_LANGUAGE_CHOOSE),
+                p.width - 18,
+                role = MenuFonts.Role.HINT,
+            )
+            .forEachIndexed { index, line ->
+                c.label(
+                    line,
+                    p.x + 9,
+                    p.y + 32 + index * 9,
+                    ink,
+                    shadow = false,
+                    role = MenuFonts.Role.HINT,
+                )
+            }
+        c.fill(UiRect(p.x + 9, p.y, p.width - 18, 9), MenuArt.materialTop, MenuArt.materialTopEdge)
+        c.fill(
+            UiRect(p.x + 9, p.y + p.height - 9, p.width - 18, 9),
+            MenuArt.v4CompactFrameBottom,
+            MenuArt.v4InventoryBottomEdge,
+        )
+        for (y in p.y + 9 until p.y + p.height - 9 step 9) {
+            c.art(MenuArt.v4CompactFrameLeft, p.x, y)
+            c.art(MenuArt.v4CompactFrameRight, p.x + p.width - 3, y)
+        }
+        c.art(MenuArt.materialTopLeft, p.x, p.y)
+        c.art(MenuArt.materialTopRight, p.x + p.width - 9, p.y)
+        c.art(MenuArt.v4InventoryBottomLeft, p.x, p.y + p.height - 9)
+        c.art(MenuArt.v4InventoryBottomRight, p.x + p.width - 9, p.y + p.height - 9)
+        c.art(MenuArt.v4Icons.getValue("language"), p.x + 9, p.y + 5)
+        c.art(MenuArt.materialClose, p.x + p.width - 27, p.y + 5)
         c.hit(
             p.x + p.width - 27,
-            p.y + 9,
+            p.y,
             18,
-            18,
+            27,
             CLOSE_MODAL,
             Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
         )
         SettingsMenu.LANGUAGES.forEachIndexed { index, language ->
-            val x = p.x + 18
-            val y = p.y + 36 + index * 18
+            val x = p.x + 22
+            val y = p.y + 63 + index * 27
             c.art(
-                if (index == selected) MenuArt.v4LanguageWideSelected else MenuArt.v4LanguageWide,
+                if (index == selected) MenuArt.materialPopupSelected
+                else MenuArt.materialPopupOption,
                 x,
                 y,
             )
             val label =
                 if (language.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
                 else language.name
-            c.centeredLabel(label, UiRect(x, y, 144, 18))
+            c.centeredLabel(label, UiRect(x, y, 190, 18))
             val hint =
                 if (language.code == null)
                     label + "\n" + text(SettingsMessage.SETTINGS_CLIENT_DEFAULT_HINT)
                 else label + "\n/lang " + language.code
-            c.hit(x, y, 144, 18, languageChoice(index), Component.text(hint))
+            c.hit(x, y, 190, 18, languageChoice(index), Component.text(hint))
         }
     }
 
     /** Compact surfaces and safe long-copy bands leave later text and tall artwork unobscured. */
     private fun cardBackground(c: BodyCanvas, bounds: UiRect, cutout: UiRect?) {
+        if (bounds.height == 36 && cutout == null) {
+            c.art(MenuArt.conceptCard, bounds.x, bounds.y)
+            var x = bounds.x + 9
+            while (x + 9 <= bounds.x + bounds.width) {
+                c.art(MenuArt.conceptCard, x, bounds.y)
+                x += 9
+            }
+            while (x < bounds.x + bounds.width) {
+                c.art(MenuArt.conceptCardEdge, x, bounds.y)
+                x++
+            }
+            return
+        }
         if (bounds.height in listOf(27, 36, 45)) {
             val (tile, edge) =
                 when (bounds.height) {
@@ -475,31 +520,39 @@ internal object SettingsRenderer {
         }
     }
 
+    internal data class LanguageField(val name: String, val sprite: MenuSprite) {
+        val width: Int
+            get() = sprite.width
+    }
+
+    internal fun languageField(selected: Int, text: (SettingsMessage) -> String): LanguageField {
+        val language = SettingsMenu.LANGUAGES[selected]
+        val name =
+            if (language.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
+            else language.name
+        val needed = MenuFonts.textWidth(name) + 21
+        val sprite =
+            listOf(
+                    MenuArt.materialLanguage,
+                    MenuArt.materialLanguageMedium,
+                    MenuArt.materialLanguageWide,
+                )
+                .first { it.width >= needed }
+        return LanguageField(name, sprite)
+    }
+
     private fun tabs(c: BodyCanvas, selected: SettingsMenu.Tab, text: (SettingsMessage) -> String) {
-        val names = SettingsMenu.Tab.entries.map { text(it.label) }
-        val widths = names.map { maxOf(36, MenuFonts.textWidth(it, true)) }
-        val gap = 6
-        var left = (c.width - widths.sum() - gap * (widths.size - 1)) / 2
+        val width = 36
+        val gap = 9
+        val start =
+            (c.width -
+                (SettingsMenu.Tab.entries.size * width +
+                    (SettingsMenu.Tab.entries.size - 1) * gap)) / 2
         SettingsMenu.Tab.entries.forEachIndexed { index, tab ->
-            val center = left + widths[index] / 2
-            c.art(
-                if (tab == selected) MenuArt.v4CompactTabSelected else MenuArt.v4CompactTab,
-                center - 18,
-                36,
-            )
-            c.art(MenuArt.v4Icons.getValue(tab.name.lowercase()), center - 9, 40)
-            c.label(
-                names[index],
-                center -
-                    MenuFonts.inkBounds(names[index], true).width / 2 -
-                    MenuFonts.inkBounds(names[index], true).x,
-                66 - MenuFonts.inkBounds(names[index], true).y,
-                ink,
-                shadow = false,
-                bold = true,
-            )
-            c.hit(left, 36, widths[index], 45, tab.key, Component.text(names[index]))
-            left += widths[index] + gap
+            val x = start + index * (width + gap)
+            c.art(if (tab == selected) MenuArt.materialTabSelected else MenuArt.materialTab, x, 45)
+            c.art(MenuArt.conceptIcons.getValue(tab.name.lowercase()), x + 6, 51)
+            c.hit(x, 45, width, 36, tab.key, Component.text(text(tab.label)))
         }
     }
 
@@ -515,30 +568,31 @@ internal object SettingsRenderer {
                 SettingsMenu.regionName(state.region.value, text),
                 tooltipValue = state.region.value ?: text(SettingsMessage.SETTINGS_NEAREST),
             )
-        val x = bounds.x + 204
+        val x = bounds.x + bounds.width - 171
         display.tooltip
             ?.takeIf { state.region.status == SettingsMenu.SaveStatus.IDLE }
             ?.let { c.hit(bounds.x + 36, bounds.y, 159, bounds.height, null, Component.text(it)) }
-        val y = bounds.y + 9
+        val y = bounds.y + 6
         c.art(
-            if (state.region.value == null) MenuArt.v4ModeAutomatic else MenuArt.v4ModeManual,
+            if (state.region.value == null) MenuArt.materialModeAutomatic
+            else MenuArt.materialModeManual,
             x,
             y,
         )
         val auto = text(SettingsMessage.REGION_MODE_AUTOMATIC)
         val manual = text(SettingsMessage.REGION_MODE_MANUAL)
-        c.label(auto, x + (63 - MenuFonts.textWidth(auto)) / 2, y + 2, ink, shadow = false)
-        c.label(manual, x + 63 + (63 - MenuFonts.textWidth(manual)) / 2, y + 2, ink, shadow = false)
-        c.art(MenuArt.v4ModeCheck, x + (if (state.region.value == null) 54 else 117), y + 11)
+        c.centeredLabel(auto, UiRect(x + 4, y + 2, 64, 14), ink)
+        c.centeredLabel(manual, UiRect(x + 85, y + 2, 64, 14), ink)
+        c.art(MenuArt.v4ModeCheck, x + (if (state.region.value == null) 71 else 152), y + 5)
         c.hit(
             x,
-            y,
-            63,
-            18,
+            bounds.y,
+            81,
+            36,
             if (state.region.value == null && !ui.choosingManualRegion) null
             else RegionTab.AUTOMATIC,
         )
-        c.hit(x + 63, y, 63, 18, MANUAL_REGION)
+        c.hit(x + 81, bounds.y, 81, 36, MANUAL_REGION)
     }
 
     private fun value(
@@ -547,22 +601,33 @@ internal object SettingsRenderer {
         bounds: UiRect,
         color: TextColor,
     ) {
-        val lines = wrap(display.value, bounds.width)
+        val lines = wrap(display.value, bounds.width, role = MenuFonts.Role.HINT)
         val top = bounds.y + ((bounds.height - lines.size * 9) / 18).coerceAtLeast(0) * 9
         lines.forEachIndexed { index, line ->
-            c.label(line, bounds.x, top + index * 9, color, shadow = false)
+            c.label(
+                line,
+                bounds.x + bounds.width - MenuFonts.textWidth(line),
+                top + index * 9,
+                color,
+                shadow = false,
+            )
         }
         display.tooltip?.let {
             c.hit(bounds.x, bounds.y, bounds.width, bounds.height, null, Component.text(it))
         }
     }
 
-    internal fun wrap(text: String, width: Int, bold: Boolean = false): List<String> {
+    internal fun wrap(
+        text: String,
+        width: Int,
+        bold: Boolean = false,
+        role: MenuFonts.Role = MenuFonts.Role.LABEL,
+    ): List<String> {
         val lines = mutableListOf<String>()
         var line = ""
         for (word in text.split(Regex("\\s+"))) {
             val candidate = if (line.isEmpty()) word else "$line $word"
-            if (line.isNotEmpty() && MenuFonts.textWidth(candidate, bold) > width) {
+            if (line.isNotEmpty() && MenuFonts.roleWidth(candidate, role, bold) > width) {
                 lines += line
                 line = word
             } else line = candidate

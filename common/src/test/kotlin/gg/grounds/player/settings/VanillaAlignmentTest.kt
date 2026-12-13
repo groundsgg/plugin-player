@@ -30,26 +30,22 @@ class VanillaAlignmentTest {
                 val choice = labels.single { it.text == name }
                 val button =
                     canvas.elements.filterIsInstance<Element.Art>().single {
-                        it.sprite == MenuArt.v4CompactLanguage
+                        it.sprite == SettingsRenderer.languageField(language, text).sprite
                     }
                 for ((kind, label, target) in
                     listOf(
-                        Triple("header", header, 22.5),
+                        Triple("header", header, 18.5),
                         Triple("language", choice, button.y + 9.0),
                     )) {
-                    val image = VanillaFonts.inkImage(label.text, label.bold)
-                    val ys =
-                        (0 until image.height).filter { y ->
-                            (0 until image.width).any { x -> image.getRGB(x, y) ushr 24 != 0 }
-                        }
-                    val top = label.y - 8 + ys.first()
-                    val bottom = label.y - 8 + ys.last() + 1
+                    val (top, bottom) = nativeInkRows(label)
                     val center = (top + bottom) / 2.0
                     assertTrue(
                         abs(center - target) <= .5,
                         "$locale/$name/$kind: center=$center,target=$target",
                     )
-                    val measured = MenuFonts.inkBounds(label.text, label.bold)
+                    val measured =
+                        if (label.role == null) MenuFonts.inkBounds(label.text, label.bold)
+                        else MenuFonts.roleInk(label.text, requireNotNull(label.role), label.bold)
                     assertEquals(top, label.y + measured.y)
                     assertEquals(bottom, label.y + measured.y + measured.height)
                     report += "$locale,$kind,${label.text},$top,$bottom,$center,$target"
@@ -75,15 +71,22 @@ class VanillaAlignmentTest {
             canvas.elements.filterIsInstance<Element.Label>().single {
                 it.text == text(SettingsMessage.SETTINGS_TITLE)
             }
-        val image = VanillaFonts.inkImage(label.text, label.bold)
+        val (top, bottom) = nativeInkRows(label)
+        val center = (top + bottom) / 2.0
+        assertTrue(
+            abs(center - 18.5) <= .5,
+            "dark header y3..33 center18.5; actual title center=$center",
+        )
+    }
+
+    private fun nativeInkRows(label: Element.Label): Pair<Int, Int> {
+        val canvas = BodyCanvas(400, 180)
+        canvas.elements += label.copy(x = 8)
+        val image = ConceptCompositionPreviewTest().nativePreview(canvas)
         val rows =
             (0 until image.height).filter { y ->
                 (0 until image.width).any { x -> image.getRGB(x, y) ushr 24 != 0 }
             }
-        val center = label.y - 8 + (rows.first() + rows.last() + 1) / 2.0
-        assertTrue(
-            abs(center - 22.5) <= .5,
-            "dark header y9..35 center22.5; actual title center=$center",
-        )
+        return rows.first() to rows.last() + 1
     }
 }

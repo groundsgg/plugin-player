@@ -50,7 +50,7 @@ internal object VanillaMaterials {
         }
 
     /** Exact native pixels, with only declared crops and the neutral GUI-button background mask. */
-    fun icon(name: String): BufferedImage {
+    fun icon(name: String, size: Int = 18): BufferedImage {
         val spec = icons.getAsJsonObject(name)
         var image = texture(spec["entry"].asString)
         spec.getAsJsonArray("crop")?.let { c ->
@@ -65,7 +65,7 @@ internal object VanillaMaterials {
             val background = spec.has("maskNeutralBackground") && r == g && g == b && r < 220
             source.setRGB(x, y, if (background) 0 else p)
         }
-        require(source.width <= 16 && source.height <= 16)
+        require(source.width <= size && source.height <= size)
         val xs =
             (0 until source.width).filter { x ->
                 (0 until source.height).any { y -> source.getRGB(x, y) ushr 24 != 0 }
@@ -74,9 +74,9 @@ internal object VanillaMaterials {
             (0 until source.height).filter { y ->
                 (0 until source.width).any { x -> source.getRGB(x, y) ushr 24 != 0 }
             }
-        val out = BufferedImage(18, 18, BufferedImage.TYPE_INT_ARGB)
-        val ox = (18 - (xs.last() - xs.first() + 1)) / 2 - xs.first()
-        val oy = (18 - (ys.last() - ys.first() + 1)) / 2 - ys.first()
+        val out = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+        val ox = (size - (xs.last() - xs.first() + 1)) / 2 - xs.first()
+        val oy = (size - (ys.last() - ys.first() + 1)) / 2 - ys.first()
         for (y in 0 until source.height) for (x in 0 until source.width) {
             if (source.getRGB(x, y) ushr 24 != 0) out.setRGB(x + ox, y + oy, source.getRGB(x, y))
         }

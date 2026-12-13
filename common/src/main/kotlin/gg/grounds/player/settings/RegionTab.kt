@@ -108,6 +108,53 @@ internal object RegionTab {
         if (showStatus) statusRow(c, x, region, picked, text)
     }
 
+    /**
+     * One nearest transform applies to land, native name tags and the corresponding hit sampling.
+     */
+    fun drawConcept(
+        c: BodyCanvas,
+        x: Int,
+        y: Int,
+        region: String?,
+        live: Set<String>,
+        text: (SettingsMessage) -> String,
+        hint: String,
+        hintY: Int,
+    ) {
+        val locale =
+            when (text(SettingsMessage.SETTINGS_REGION_EU)) {
+                "Europa" -> if (text(SettingsMessage.SETTINGS_LANGUAGE) == "Sprache") "de" else "es"
+                "Europe" -> if (text(SettingsMessage.SETTINGS_LANGUAGE) == "Langue") "fr" else "en"
+                else -> "en"
+            }
+        val picked = Continent.of(region)
+        val pieces = MenuArt.conceptMap.getValue("$locale/${picked?.code ?: "auto"}")
+        pieces.forEachIndexed { index, sprite -> c.art(sprite, x + index * 122, y) }
+        val hintX = c.width - 9 - MenuFonts.textWidth(hint)
+        c.art(MenuArt.iconHand, hintX - 12, hintY)
+        c.label(hint, hintX, hintY, DARK, shadow = false)
+        // Output rows are native 9px hit bands; their inverse source interval uses exactly
+        // the composite bitmap's 332x132 ->366x146 transform (including its 1px sea border).
+        for (dy in 0 until 146 step 9) {
+            val sourceTop = (dy * 132 / 146 - 1).coerceAtLeast(0)
+            val sourceBottom =
+                (((dy + 9).coerceAtMost(146) * 132 + 145) / 146 - 1).coerceAtMost(WorldMap.height)
+            for ((continent, rx, w) in
+                WorldMap.runs(sourceTop, maxOf(1, sourceBottom - sourceTop))) {
+                val left = (rx + 1) * 366 / 332
+                val right = (rx + w + 1) * 366 / 332
+                c.hit(
+                    x + left,
+                    y + dy,
+                    right - left,
+                    9,
+                    if (continent.pickable && continent != picked) pick(continent) else null,
+                    card(continent, picked, live, text),
+                )
+            }
+        }
+    }
+
     /** The tag's left, top and width for [name] on [continent], kept inside the map. */
     internal fun tagBox(
         x: Int,

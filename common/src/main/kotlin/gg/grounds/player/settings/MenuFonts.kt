@@ -40,6 +40,58 @@ internal object MenuFonts {
         return Key.key("grounds", "menu/text_$dy")
     }
 
+    enum class Role(val size: Int) {
+        HEADER(12),
+        LABEL(9),
+        HINT(8),
+    }
+
+    fun roleFont(role: Role, dy: Int): Key =
+        Key.key("grounds", "menu/concept_${role.name.lowercase()}_$dy")
+
+    private val roleMetrics by lazy {
+        Role.entries.associateWith { role ->
+            checkNotNull(javaClass.getResourceAsStream("role-${role.name.lowercase()}-metrics.txt"))
+                .bufferedReader()
+                .useLines { lines ->
+                    lines
+                        .filter { it.isNotBlank() && !it.startsWith("#") }
+                        .associate { line ->
+                            val f = line.split(' ')
+                            f[0].toInt(16) to f.drop(1).map(String::toInt)
+                        }
+                }
+        }
+    }
+
+    fun roleWidth(value: String, role: Role, bold: Boolean = false): Int =
+        value
+            .codePoints()
+            .map { cp -> roleMetrics.getValue(role).getValue(cp)[0] + if (bold) 1 else 0 }
+            .sum()
+
+    fun roleInk(value: String, role: Role, bold: Boolean = false): UiRect {
+        var cursor = 0
+        val boxes =
+            value.codePoints().toArray().asIterable().mapNotNull { cp ->
+                val m = roleMetrics.getValue(role).getValue(cp)
+                val box =
+                    if (m[3] > 0) UiRect(cursor + m[1], m[2], m[3] + if (bold) 1 else 0, m[4])
+                    else null
+                cursor += m[0] + if (bold) 1 else 0
+                box
+            }
+        if (boxes.isEmpty()) return UiRect(0, 0, 0, 0)
+        val x = boxes.minOf { it.x }
+        val y = boxes.minOf { it.y }
+        return UiRect(
+            x,
+            y,
+            boxes.maxOf { it.x + it.width } - x,
+            boxes.maxOf { it.y + it.height } - y,
+        )
+    }
+
     private const val POWERS = 9 // 1 .. 256
 
     internal fun negChar(bit: Int) = (0xF800 + bit).toChar()

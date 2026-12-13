@@ -31,9 +31,13 @@ internal sealed interface Element {
         /** Drawn twice the size in [MenuFonts.TITLE]; only on a line's top (y a multiple of 9). */
         val title: Boolean = false,
         val bold: Boolean = false,
+        val role: MenuFonts.Role? = null,
     ) : Element {
         val width: Int
-            get() = if (title) MenuFonts.titleWidth(text, bold) else MenuFonts.textWidth(text, bold)
+            get() =
+                if (role != null) MenuFonts.roleWidth(text, role, bold)
+                else if (title) MenuFonts.titleWidth(text, bold)
+                else MenuFonts.textWidth(text, bold)
     }
 
     /**
@@ -143,7 +147,8 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         shadow: Boolean = true,
         title: Boolean = false,
         bold: Boolean = false,
-    ) = apply { elements += Element.Label(text, x, y, color, shadow, title, bold) }
+        role: MenuFonts.Role? = null,
+    ) = apply { elements += Element.Label(text, x, y, color, shadow, title, bold, role) }
 
     /** Centers painted pixels, rather than a provider's line box or trailing advance. */
     fun centeredLabel(
@@ -151,8 +156,11 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         rect: UiRect,
         color: TextColor = NamedTextColor.WHITE,
         bold: Boolean = false,
+        role: MenuFonts.Role? = null,
     ) = apply {
-        val ink = MenuFonts.inkBounds(text, bold)
+        val ink =
+            if (role == null) MenuFonts.inkBounds(text, bold)
+            else MenuFonts.roleInk(text, role, bold)
         label(
             text,
             rect.x + (rect.width - ink.width) / 2 - ink.x,
@@ -160,6 +168,7 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
             color,
             shadow = false,
             bold = bold,
+            role = role,
         )
     }
 
@@ -228,40 +237,7 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         cursor = 0
 
         // 2. visuals anchored on this line, art under text
-        val baseVisuals =
-            elements.filter { element ->
-                element !is Element.Hit &&
-                    !modals.any { modal ->
-                        when (element) {
-                            is Element.Art ->
-                                modal.intersects(
-                                    element.x,
-                                    element.y,
-                                    element.x + element.sprite.width,
-                                    element.y + element.sprite.height,
-                                )
-                            is Element.Label ->
-                                modal.intersects(
-                                    element.x,
-                                    element.y -
-                                        if (element.title) MenuFonts.TITLE_TOP_OVERHANG
-                                        else MenuFonts.TEXT_TOP_OVERHANG,
-                                    element.x +
-                                        element.width +
-                                        if (element.shadow) MenuFonts.SHADOW_OFFSET else 0,
-                                    element.y +
-                                        (if (element.title)
-                                            MenuFonts.TITLE_GLYPH_HEIGHT +
-                                                MenuFonts.TITLE_BOTTOM_OVERHANG
-                                        else 8 + MenuFonts.TEXT_BOTTOM_OVERHANG) +
-                                        if (element.shadow) MenuFonts.SHADOW_OFFSET else 0,
-                                )
-                            is Element.Hit -> false
-                        }
-                    }
-            }
-        val modalVisuals = modals.flatMap { it.elements }.filter { it !is Element.Hit }
-        val anchored = (baseVisuals + modalVisuals).filter { it.y in top until bottom }
+        val anchored = visualElements().filter { it.y in top until bottom }
         for (e in anchored.sortedBy { if (it is Element.Art) 0 else 1 }) {
             val dy = e.y - top
             when (e) {
@@ -279,7 +255,9 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                     require(!e.title || dy == 0) {
                         "a title sits on a line's top, not ${dy}px into it"
                     }
-                    val font = if (e.title) MenuFonts.TITLE else MenuFonts.text(dy)
+                    val font =
+                        e.role?.let { MenuFonts.roleFont(it, dy) }
+                            ?: if (e.title) MenuFonts.TITLE else MenuFonts.text(dy)
                     val label =
                         Component.text(e.text)
                             .font(font)
@@ -295,6 +273,53 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         // 3. end the line exactly `width` px from where it started
         out += space(width - cursor)
         return out.filter { it !is TextComponent || it.content().isNotEmpty() }
+    }
+
+    /** Same masked composition used by the client renderer, exposed to native bitmap evidence. */
+    internal fun visualElements(): List<Element> {
+        val baseVisuals =
+            elements.filter { element ->
+                element !is Element.Hit &&
+                    !modals.any { modal ->
+                        when (element) {
+                            is Element.Art ->
+                                modal.intersects(
+                                    element.x,
+                                    element.y,
+                                    element.x + element.sprite.width,
+                                    element.y + element.sprite.height,
+                                )
+                            is Element.Label ->
+                                modal.intersects(
+                                    element.x,
+                                    element.y +
+                                        (element.role?.let {
+                                            MenuFonts.roleInk(element.text, it, element.bold).y
+                                        }
+                                            ?: -if (element.title) MenuFonts.TITLE_TOP_OVERHANG
+                                            else MenuFonts.TEXT_TOP_OVERHANG),
+                                    element.x +
+                                        element.width +
+                                        if (element.shadow) MenuFonts.SHADOW_OFFSET else 0,
+                                    element.y +
+                                        (element.role?.let {
+                                            MenuFonts.roleInk(element.text, it, element.bold).let {
+                                                box ->
+                                                box.y + box.height
+                                            }
+                                        }
+                                            ?: (if (element.title)
+                                                MenuFonts.TITLE_GLYPH_HEIGHT +
+                                                    MenuFonts.TITLE_BOTTOM_OVERHANG
+                                            else 8 + MenuFonts.TEXT_BOTTOM_OVERHANG)) +
+                                        if (element.shadow) MenuFonts.SHADOW_OFFSET else 0,
+                                )
+                            is Element.Hit -> false
+                        }
+                    }
+            }
+        val modalVisuals = modals.flatMap { it.elements }.filter { it !is Element.Hit }
+        return baseVisuals + modalVisuals
     }
 
     private fun space(px: Int): Component = Component.text(MenuFonts.move(px)).font(MenuFonts.SPACE)

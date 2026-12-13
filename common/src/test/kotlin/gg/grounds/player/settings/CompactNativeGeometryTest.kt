@@ -43,14 +43,14 @@ class CompactNativeGeometryTest {
     fun `real UTF8 locales share compact cards separated controls and measured native type`() {
         val metrics = SettingsLayout.measure(texts)
         assertEquals(
-            27,
+            36,
             SettingsLayout.measure(mapOf("short" to { _: SettingsMessage -> "A" })).cardHeight,
         )
         assertEquals(0 to 8, ClientSim.textBounds('A'))
         assertEquals(-3 to 9, ClientSim.textBounds('é'))
         assertEquals(36, metrics.cardHeight)
-        assertEquals(330, metrics.cardWidth)
-        assertEquals(99, metrics.contentTop)
+        assertEquals(372, metrics.cardWidth)
+        assertEquals(108, metrics.contentTop)
         val out = Path.of("build/compact-native")
         Files.createDirectories(out)
         val layoutReport =
@@ -73,18 +73,17 @@ class CompactNativeGeometryTest {
             val state = SettingsMenu.State(2, "eu", true, false, tab = tab)
             val canvas = SettingsRenderer.render(state, SettingsUiState(tab), metrics, text)
             val labels = canvas.elements.filterIsInstance<Element.Label>()
-            val captions = labels.filter { it.y + MenuFonts.inkBounds(it.text, it.bold).y == 66 }
-            assertEquals(SettingsMenu.Tab.entries.map { text(it.label) }, captions.map { it.text })
-            assertTrue(
-                captions.zipWithNext().all { (left, right) ->
-                    left.x +
-                        MenuFonts.inkBounds(left.text, left.bold).x +
-                        MenuFonts.inkBounds(left.text, left.bold).width +
-                        6 <= right.x + MenuFonts.inkBounds(right.text, right.bold).x
+            val navigation =
+                canvas.elements.filterIsInstance<Element.Hit>().filter { hit ->
+                    SettingsMenu.Tab.entries.any { it.key == hit.action }
                 }
-            )
-            assertTrue(
-                captions.first().x >= 0 && captions.last().x + captions.last().width <= canvas.width
+            assertEquals(6, navigation.size)
+            assertTrue(navigation.all { it.w == 36 && it.h == 36 && it.y == 45 })
+            val plain =
+                net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+            assertEquals(
+                SettingsMenu.Tab.entries.map { text(it.label) },
+                navigation.map { plain.serialize(assertNotNull(it.hover)) },
             )
             if (tab == SettingsMenu.Tab.REGION) {
                 for (hint in
@@ -94,14 +93,14 @@ class CompactNativeGeometryTest {
                     )) assertTrue(
                     MenuFonts.textWidth(text(SettingsMessage.REGION_MENU_TITLE), true) +
                         9 +
-                        MenuFonts.textWidth(text(hint)) <= 330,
+                        MenuFonts.textWidth(text(hint)) <= 366,
                     "$locale region instruction must share the heading row",
                 )
             }
             val heading = labels.single { it.text == text(SettingsMessage.SETTINGS_TITLE) }
-            assertTrue(heading.bold && !heading.title)
+            assertTrue(heading.role == MenuFonts.Role.HEADER && !heading.title)
             assertTrue(heading.width.toDouble() / canvas.width in 0.20..0.42)
-            val headingInk = MenuFonts.inkBounds(heading.text, heading.bold)
+            val headingInk = MenuFonts.roleInk(heading.text, MenuFonts.Role.HEADER, heading.bold)
             assertTrue(
                 kotlin.math.abs(
                     heading.x + headingInk.x + headingInk.width / 2.0 -
@@ -116,14 +115,14 @@ class CompactNativeGeometryTest {
                 val bounds = SettingsLayout.cardBounds(index, page)
                 val rowLabels =
                     labels.filter {
-                        it.x == bounds.x + 36 && it.y in bounds.y until bounds.y + bounds.height
+                        it.x == bounds.x + 37 && it.y in bounds.y until bounds.y + bounds.height
                     }
                 assertTrue(rowLabels.any { it.bold && !it.title })
                 assertTrue(rowLabels.size <= 3, "$locale/$tab: $rowLabels")
                 assertTrue(
                     rowLabels.all {
-                        it.y - MenuFonts.TEXT_TOP_OVERHANG >= bounds.y &&
-                            it.y + 9 <= bounds.y + bounds.height
+                        it.y + MenuFonts.roleInk(it.text, requireNotNull(it.role), it.bold).y >=
+                            bounds.y && it.y + 9 <= bounds.y + bounds.height
                     }
                 )
                 val switch =
@@ -137,7 +136,13 @@ class CompactNativeGeometryTest {
                             label.x == it.x + 34 &&
                                 label.y in bounds.y until bounds.y + bounds.height
                         }
-                    assertEquals(bounds.x + bounds.width - 9, value.x + value.width)
+                    val reserved =
+                        maxOf(
+                            MenuFonts.textWidth(text(SettingsMessage.SETTINGS_ON_LABEL), true),
+                            MenuFonts.textWidth(text(SettingsMessage.SETTINGS_OFF_LABEL), true),
+                        )
+                    assertEquals(bounds.x + bounds.width - 9 - reserved, value.x)
+                    assertTrue(value.x + value.width <= bounds.x + bounds.width - 9)
                     assertTrue(rowLabels.all { label -> label.x + label.width <= it.x - 6 })
                 }
                 report +=
@@ -194,7 +199,7 @@ class CompactNativeGeometryTest {
                 assertTrue(
                     labels
                         .filter {
-                            it.x == bounds.x + 36 && it.y in bounds.y until bounds.y + bounds.height
+                            it.x == bounds.x + 37 && it.y in bounds.y until bounds.y + bounds.height
                         }
                         .all { it.x + it.width + 6 <= switch.x },
                     "$locale/$tab/$on text overlaps its switch",
@@ -274,62 +279,6 @@ class CompactNativeGeometryTest {
     }
 
     /** Pinned Minecraft bitmap textures and provider ascent, with client-style bold overprint. */
-    private fun nativePreview(canvas: BodyCanvas): BufferedImage {
-        val result = BufferedImage(canvas.width, canvas.lineCount * 9, BufferedImage.TYPE_INT_ARGB)
-        val g = result.createGraphics()
-        val textures = VanillaFonts.providers.associate { it.file to VanillaFonts.texture(it) }
-        for (line in 0 until canvas.lineCount) {
-            for (element in
-                canvas.elements
-                    .filter { it.y / 9 == line }
-                    .sortedBy { if (it is Element.Art) 0 else 1 }) when (element) {
-                is Element.Art ->
-                    g.drawImage(
-                        MenuPack.image(element.sprite),
-                        element.x,
-                        element.y,
-                        element.sprite.width,
-                        element.sprite.height,
-                        null,
-                    )
-                is Element.Label -> {
-                    var x = element.x
-                    for (ch in element.text) {
-                        if (ch != ' ') {
-                            val provider =
-                                VanillaFonts.providers.first { p -> p.chars.any { ch in it } }
-                            val row = provider.chars.indexOfFirst { ch in it }
-                            val column = provider.chars[row].indexOf(ch)
-                            val texture = textures.getValue(provider.file)
-                            val cellWidth = texture.width / provider.chars[0].length
-                            val cellHeight = texture.height / provider.chars.size
-                            val scale = if (element.title) 2 else 1
-                            val glyphWidth = cellWidth * provider.height / cellHeight * scale
-                            val glyphHeight = provider.height * scale
-                            val tinted =
-                                BufferedImage(cellWidth, cellHeight, BufferedImage.TYPE_INT_ARGB)
-                            for (gy in 0 until cellHeight) for (gx in 0 until cellWidth) {
-                                val alpha =
-                                    texture.getRGB(
-                                        column * cellWidth + gx,
-                                        row * cellHeight + gy,
-                                    ) ushr 24
-                                tinted.setRGB(gx, gy, (alpha shl 24) or element.color.value())
-                            }
-                            val y = element.y + (7 - provider.ascent) * scale
-                            g.drawImage(tinted, x, y, glyphWidth, glyphHeight, null)
-                            if (element.bold)
-                                g.drawImage(tinted, x + 1, y, glyphWidth, glyphHeight, null)
-                        }
-                        x +=
-                            if (element.title) MenuFonts.titleWidth(ch.toString(), element.bold)
-                            else MenuFonts.textWidth(ch.toString(), element.bold)
-                    }
-                }
-                is Element.Hit -> Unit
-            }
-        }
-        g.dispose()
-        return result
-    }
+    private fun nativePreview(canvas: BodyCanvas): BufferedImage =
+        ConceptCompositionPreviewTest().nativePreview(canvas)
 }

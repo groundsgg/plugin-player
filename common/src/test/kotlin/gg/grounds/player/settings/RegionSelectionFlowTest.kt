@@ -91,7 +91,11 @@ class RegionSelectionFlowTest {
                 f.click(f.open(SettingsMenu.Tab.REGION), 300, SettingsRenderer.REGION_CARD_TOP + 18)
             val oldPick =
                 WorldMap.project(48.0, 10.0).let { (x, y) ->
-                    f.token(choosing, 13 + x, SettingsRenderer.MAP_TOP + y)
+                    f.token(
+                        choosing,
+                        9 + (x + 1) * 366 / 332,
+                        SettingsRenderer.MAP_TOP + (y + 1) * 146 / 132,
+                    )
                 }
             f.menu.onClick(f.current, choosing.close)
             val reopened = f.open(SettingsMenu.Tab.REGION)
@@ -115,7 +119,11 @@ class RegionSelectionFlowTest {
             val initial = f.open(SettingsMenu.Tab.REGION)
             val oldPick =
                 WorldMap.project(48.0, 10.0).let { (x, y) ->
-                    f.token(initial, 13 + x, SettingsRenderer.MAP_TOP + y)
+                    f.token(
+                        initial,
+                        9 + (x + 1) * 366 / 332,
+                        SettingsRenderer.MAP_TOP + (y + 1) * 146 / 132,
+                    )
                 }
             f.menu.onClick(f.current, oldPick)
             f.dialog()

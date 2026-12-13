@@ -232,9 +232,9 @@ class SettingsMenuTest {
                         }
                         .toSet()
                 assertEquals(1, openingActions.size, "Only current opening header X is active")
-                assertEquals(ClientSim.clickAt(opening.body, 330, 15), openingActions.single())
+                assertEquals(ClientSim.clickAt(opening.body, 360, 18), openingActions.single())
                 assertTrue(
-                    ClientSim.clickAt(opening.body, 230, 117) == null,
+                    ClientSim.clickAt(opening.body, 320, 126) == null,
                     "Language and settings remain disabled while opening",
                 )
                 menu.openShortcut(player)
@@ -276,7 +276,7 @@ class SettingsMenuTest {
                 repeat(2) { reads.takeNext() }
                 val close =
                     assertNotNull(
-                        ClientSim.clickAt(opening.body, 330, 15),
+                        ClientSim.clickAt(opening.body, 360, 18),
                         "Current opening X must be active",
                     )
                 assertFalse(close == opening.close, "Opening X must be revision-bound")
@@ -322,9 +322,9 @@ class SettingsMenuTest {
                         }
                         .toSet()
                 assertEquals(1, openingActions.size, "Only current opening header X is active")
-                assertEquals(ClientSim.clickAt(opening.body, 330, 15), openingActions.single())
+                assertEquals(ClientSim.clickAt(opening.body, 360, 18), openingActions.single())
                 assertTrue(
-                    ClientSim.clickAt(opening.body, 230, 117) == null,
+                    ClientSim.clickAt(opening.body, 320, 126) == null,
                     "Language and settings remain disabled while opening",
                 )
                 release.complete(Unit)
@@ -916,7 +916,8 @@ class SettingsMenuTest {
             menu.open(TestPlayer(), SettingsMenu.Tab.REGION)
             val region = platform.shown.takeNext().second
             assertTrue("Your region" in visibleText(region))
-            assertTrue("Europe" in visibleText(region))
+            val glyphs = ClientSim.lines(region.body).flatten().map { it.ch }.toSet()
+            assertTrue(MenuArt.conceptMap.getValue("en/auto").all { it.glyph(0) in glyphs })
             assertFalse("The language you receive" in visibleText(region))
         }
     }
@@ -927,7 +928,7 @@ class SettingsMenuTest {
         withMenu { menu, platform, _ ->
             menu.open(player)
             val dialog = platform.shown.takeNext().second
-            val close = checkNotNull(ClientSim.clickAt(dialog.body, 330, 15))
+            val close = checkNotNull(ClientSim.clickAt(dialog.body, 360, 18))
             assertFalse(
                 close == dialog.close,
                 "Drawn header must not share the raw native close key",

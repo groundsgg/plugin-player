@@ -327,8 +327,58 @@ internal object MenuArt {
     val v4InventoryTopRight = sprite("v4_inventory_top_right", 9, 9)
     val v4InventoryBottomLeft = sprite("v4_inventory_bottom_left", 9, 9)
     val v4InventoryBottomRight = sprite("v4_inventory_bottom_right", 9, 9)
+    val conceptMap =
+        listOf("en", "de", "fr", "es")
+            .flatMap { locale ->
+                (listOf("auto") + WorldMap.Continent.entries.map { it.code }).map { code ->
+                    "$locale/$code" to
+                        (0..2).map { part ->
+                            sprite("v4_concept_map_${locale}_${code}_$part", 122, 146)
+                        }
+                }
+            }
+            .toMap()
+    val conceptMapBackdrop = sprite("v4_concept_map_backdrop", 9, 162)
+    val conceptMapBackdropEdge = sprite("v4_concept_map_backdrop_edge", 1, 162)
+    val conceptPopupOption = sprite("v4_concept_language_wide", 190, 18)
+    val conceptPopupSelected = sprite("v4_concept_language_wide_selected", 190, 18)
+    val conceptPopupBody = sprite("v4_concept_popup_body", 9, 180)
+    val conceptPopupBodyEdge = sprite("v4_concept_popup_body_edge", 1, 180)
+    val conceptCard = sprite("v4_concept_card", 9, 36)
+    val conceptCardEdge = sprite("v4_concept_card_edge", 1, 36)
+    val conceptLanguage = sprite("v4_concept_language", 96, 18)
+    val conceptIcons =
+        v4Icons.keys.associateWith { name -> sprite("v4_concept_icon_$name", 24, 24) }
+
     val v4InventoryTopEdge = sprite("v4_frame_top_edge", 1, 9)
     val v4InventoryBottomEdge = sprite("v4_frame_bottom_edge", 1, 9)
+
+    val alignedNavigation = sprite("v4_aligned_navigation", 9, 72)
+    val alignedNavigationEdge = sprite("v4_aligned_navigation_edge", 1, 72)
+    val alignedTab = sprite("v4_aligned_tab", 36, 36)
+    val alignedTabSelected = sprite("v4_aligned_tab_selected", 36, 36)
+    val alignedClose = sprite("v4_aligned_close", 18, 18)
+    val alignedModeAutomatic = sprite("v4_aligned_mode_automatic", 162, 18)
+    val alignedModeManual = sprite("v4_aligned_mode_manual", 162, 18)
+
+    val materialHeader = sprite("v4_material_header", 9, 27)
+    val materialHeaderEdge = sprite("v4_material_header_edge", 1, 27)
+    val materialPopupHeader = sprite("v4_material_popup_header", 9, 27)
+    val materialPopupHeaderEdge = sprite("v4_material_popup_header_edge", 1, 27)
+    val materialTop = sprite("v4_material_top", 9, 9)
+    val materialTopEdge = sprite("v4_material_top_edge", 1, 9)
+    val materialTopLeft = sprite("v4_material_top_left", 9, 9)
+    val materialTopRight = sprite("v4_material_top_right", 9, 9)
+    val materialTab = sprite("v4_material_tab", 36, 36)
+    val materialTabSelected = sprite("v4_material_tab_selected", 36, 36)
+    val materialClose = sprite("v4_material_close", 18, 18)
+    val materialModeAutomatic = sprite("v4_material_mode_automatic", 162, 18)
+    val materialModeManual = sprite("v4_material_mode_manual", 162, 18)
+    val materialLanguage = sprite("v4_material_language", 96, 18)
+    val materialLanguageMedium = sprite("v4_material_language_medium", 126, 18)
+    val materialLanguageWide = sprite("v4_material_language_wide", 144, 18)
+    val materialPopupOption = sprite("v4_material_popup_option", 190, 18)
+    val materialPopupSelected = sprite("v4_material_popup_selected", 190, 18)
 
     private fun pickedLand(continent: WorldMap.Continent) =
         WorldMap.bounds(continent).let {

@@ -5,11 +5,92 @@ import java.awt.image.BufferedImage
 /** Actual Vanilla inventory, background and widget pixels, at native pixel scale. */
 internal object SettingsArtwork {
     fun image(sprite: MenuSprite): BufferedImage {
+        if (sprite.name.startsWith("v4_material_")) return material(sprite)
+        if (sprite.name.startsWith("v4_concept_map_") && !sprite.name.contains("backdrop")) {
+            val parts = sprite.name.removePrefix("v4_concept_map_").split('_')
+            val translations =
+                gg.grounds.i18n.Translations.forBundle(
+                    "gg.grounds.player.settings.messages",
+                    SettingsMenu::class.java.classLoader,
+                )
+            val text = SettingsMenu.textFor(translations, java.util.Locale.forLanguageTag(parts[0]))
+            val source = BodyCanvas(332, 132)
+            RegionTab.draw(
+                source,
+                1,
+                parts[1].takeUnless { it == "auto" },
+                emptySet(),
+                text,
+                mapY = 1,
+                showStatus = false,
+                mapHint = "",
+                showPointer = false,
+                hintY = -18,
+            )
+            val native = ConceptCompositionPreviewTest().nativePreview(source)
+            return BufferedImage(366, 146, BufferedImage.TYPE_INT_ARGB)
+                .apply {
+                    val g = createGraphics()
+                    g.setRenderingHint(
+                        java.awt.RenderingHints.KEY_INTERPOLATION,
+                        java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR,
+                    )
+                    g.drawImage(native, 0, 0, 366, 146, 0, 0, 332, 132, null)
+                    g.dispose()
+                }
+                .getSubimage(parts[2].toInt() * 122, 0, 122, 146)
+        }
         if (sprite.sourceSize != null)
             return VanillaMaterials.icon(sprite.name.removePrefix("v4_icon_"))
+        if (sprite.name.startsWith("v4_concept_icon_")) {
+            val name = sprite.name.removePrefix("v4_concept_icon_")
+            val source =
+                VanillaMaterials.icon(
+                    if (name == "voice_hints") "concept_voice_hints" else name,
+                    32,
+                )
+            var left = source.width
+            var top = source.height
+            var right = 0
+            var bottom = 0
+            for (y in 0 until source.height) for (x in 0 until source.width) if (
+                source.getRGB(x, y) ushr 24 != 0
+            ) {
+                left = minOf(left, x)
+                top = minOf(top, y)
+                right = maxOf(right, x + 1)
+                bottom = maxOf(bottom, y + 1)
+            }
+            val factor = 20.0 / maxOf(right - left, bottom - top)
+            val width = kotlin.math.round((right - left) * factor).toInt()
+            val height = kotlin.math.round((bottom - top) * factor).toInt()
+            return BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB).apply {
+                val g = createGraphics()
+                g.setRenderingHint(
+                    java.awt.RenderingHints.KEY_INTERPOLATION,
+                    java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR,
+                )
+                g.drawImage(
+                    source.getSubimage(left, top, right - left, bottom - top),
+                    (24 - width) / 2,
+                    (24 - height) / 2,
+                    width,
+                    height,
+                    null,
+                )
+                g.dispose()
+                // Bitmap-font advances scan nonzero alpha; preserve the declared padded width.
+                setRGB(23, 23, 0x01ffffff)
+            }
+        }
         val w = sprite.width
         val h = sprite.height
-        val name = sprite.name.removeSuffix("_edge").removePrefix("v4_compact_").removePrefix("v4_")
+        val name =
+            sprite.name
+                .removeSuffix("_edge")
+                .removePrefix("v4_compact_")
+                .removePrefix("v4_aligned_")
+                .removePrefix("v4_")
         fun body() = VanillaMaterials.tile("gui/container/inventory.png", 80, 40, 9, 9, w, h)
         fun button(selected: Boolean = false) =
             VanillaMaterials.classicButton(w, h, if (selected) 0xe6bb36 else 0x949494)
@@ -26,9 +107,18 @@ internal object SettingsArtwork {
             }
         fun selectedButton() = button(true)
         return when (name) {
+            "navigation",
+            "concept_map_backdrop",
+            "concept_popup_body",
             "frame_fill",
             "frame_fill_tall",
             "map_backdrop" -> body()
+            "concept_card" ->
+                body().apply {
+                    val band = VanillaMaterials.tint(body(), 175, 175, 175, 198)
+                    for (y in 0 until 31) for (x in 0 until w) setRGB(x, y, band.getRGB(x, y))
+                }
+            "concept_language" -> button()
             "card",
             "card_tall",
             "card_long" -> body()
@@ -58,10 +148,12 @@ internal object SettingsArtwork {
             "tab",
             "language",
             "language_option",
-            "language_wide" -> button()
+            "language_wide",
+            "concept_language_wide" -> button()
             "tab_selected" -> selectedButton()
             "language_selected",
-            "language_wide_selected" ->
+            "language_wide_selected",
+            "concept_language_wide_selected" ->
                 button().apply {
                     VanillaMaterials.paste(this, VanillaMaterials.marker(9, 8), w - 12, 5)
                 }
@@ -109,6 +201,109 @@ internal object SettingsArtwork {
                 out
             }
             else -> error("Missing Vanilla material derivation ${sprite.name}")
+        }
+    }
+
+    /** New appended materials only; legacy and earlier registered artwork stays byte-stable. */
+    private fun material(sprite: MenuSprite): BufferedImage {
+        val name = sprite.name.removePrefix("v4_material_").removeSuffix("_edge")
+        val w = sprite.width
+        val h = sprite.height
+        fun widget(color: Int? = null, width: Int = w): BufferedImage {
+            val native = VanillaMaterials.nineSlice("gui/sprites/widget/button.png", width, h)
+            if (color == null) return native
+            val tinted =
+                VanillaMaterials.tint(
+                    native,
+                    color shr 16 and 255,
+                    color shr 8 and 255,
+                    color and 255,
+                    112,
+                )
+            // Keep the original one-pixel outer outline; retain source grain and bevel within it.
+            for (y in 1 until h - 1) for (x in 1 until width - 1) native.setRGB(
+                x,
+                y,
+                tinted.getRGB(x, y),
+            )
+            return native
+        }
+        fun grain(x: Int, y: Int): Int {
+            val source = VanillaMaterials.texture("gui/sprites/widget/button.png")
+            val gray = (source.getRGB(40 + x % 96, 5 + y % 10) and 255) * 62 / 112
+            return 0xff000000.toInt() or (gray shl 16) or (gray shl 8) or gray
+        }
+        fun separator(y: Int): Int {
+            if (y == h - 1)
+                return VanillaMaterials.texture("gui/sprites/widget/button.png").getRGB(100, 19)
+            val gray =
+                (VanillaMaterials.texture("gui/sprites/widget/button.png").getRGB(100, 18) and
+                    255) * 62 / 112
+            return 0xff000000.toInt() or (gray shl 16) or (gray shl 8) or gray
+        }
+        return when (name) {
+            "header",
+            "popup_header" ->
+                BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
+                    for (y in 0 until h) for (x in 0 until w) setRGB(
+                        x,
+                        y,
+                        if (y >= h - 2) separator(y)
+                        else grain(x, y + if (name == "header") 9 else 0),
+                    )
+                }
+            "top",
+            "top_left",
+            "top_right" -> {
+                val source =
+                    when (name) {
+                        "top_left" -> image(MenuArt.v4InventoryTopLeft)
+                        "top_right" -> image(MenuArt.v4InventoryTopRight)
+                        else ->
+                            VanillaMaterials.tile("gui/container/inventory.png", 80, 0, 9, 9, w, h)
+                    }
+                for (y in 3 until h) for (x in 0 until w) {
+                    if (
+                        name == "top" ||
+                            (name == "top_left" && x >= 3) ||
+                            (name == "top_right" && x < 6)
+                    )
+                        source.setRGB(x, y, grain(x, y))
+                }
+                source
+            }
+            "tab_selected" -> widget(0xe6bb36)
+            "close" ->
+                widget(0xb94646).apply {
+                    val source = VanillaMaterials.texture("gui/sprites/widget/cross_button.png")
+                    for (y in 3..10) for (x in 3..10) {
+                        val pixel = source.getRGB(x, y)
+                        if ((pixel and 0xffffff) >= 0xe0e0e0) setRGB(x + 2, y + 2, pixel)
+                    }
+                }
+            "mode_automatic",
+            "mode_manual" ->
+                BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
+                    val g = createGraphics()
+                    g.drawImage(
+                        widget(if (name == "mode_automatic") 0xe6bb36 else null, w / 2),
+                        0,
+                        0,
+                        null,
+                    )
+                    g.drawImage(
+                        widget(if (name == "mode_manual") 0xe6bb36 else null, w / 2),
+                        w / 2,
+                        0,
+                        null,
+                    )
+                    g.dispose()
+                }
+            "popup_selected" ->
+                widget().apply {
+                    VanillaMaterials.paste(this, VanillaMaterials.marker(9, 8), w - 12, 5)
+                }
+            else -> widget()
         }
     }
 }

@@ -24,7 +24,7 @@ class SettingsFeedbackFlowTest {
             f.platformLanguage = SettingsLanguage("de", Locale.GERMAN, Locale.ENGLISH)
             f.chatFontReady = true
             f.writeStatus = { _, _ -> 503 }
-            f.click(f.open(SettingsMenu.Tab.SOCIAL), 300, y)
+            f.click(f.open(SettingsMenu.Tab.SOCIAL), 330, y)
             val failed = f.dialog()
             assertTrue("Wert prüfen" in plain.serialize(failed.body))
             val chat = f.feedback()
@@ -49,7 +49,7 @@ class SettingsFeedbackFlowTest {
             f.language = null
             f.platformLanguage = SettingsLanguage(null, Locale.ENGLISH, Locale.ENGLISH)
             f.writeStatus = { _, _ -> 503 }
-            f.click(f.open(SettingsMenu.Tab.SOCIAL), 300, y)
+            f.click(f.open(SettingsMenu.Tab.SOCIAL), 330, y)
             f.dialog()
             assertTrue("Your change" in f.feedback())
             assertEquals(2, f.requests.count { it.startsWith("GET") })
@@ -61,13 +61,13 @@ class SettingsFeedbackFlowTest {
         SettingsFlowFixture(temporary).use { f ->
             f.language = "de"
             f.platformLanguage = SettingsLanguage("de", Locale.GERMAN, Locale.ENGLISH)
-            val popup = f.click(f.open(), 230, y)
-            f.click(popup, 120, 149)
+            val popup = f.click(f.open(), 320, y)
+            f.click(popup, 120, 108)
             val saved = f.dialog()
             assertNull(f.language)
             val social = f.click(saved, "Social")
             f.writeStatus = { _, _ -> 503 }
-            f.click(social, 300, y)
+            f.click(social, 330, y)
             f.dialog()
             assertTrue("Your change" in f.feedback())
             assertEquals(2, f.requests.count { it.startsWith("GET") })
@@ -80,8 +80,8 @@ class SettingsFeedbackFlowTest {
             f.language = "de"
             f.platformLanguage = SettingsLanguage("de", Locale.GERMAN, Locale.ENGLISH)
             f.writeStatus = { _, _ -> 503 }
-            val popup = f.click(f.open(), 230, y)
-            f.click(popup, 120, 203)
+            val popup = f.click(f.open(), 320, y)
+            f.click(popup, 120, 189)
             f.dialog()
             assertTrue("Deine Änderung" in f.feedback())
             assertEquals(2, f.requests.count { it.startsWith("GET") })
@@ -106,7 +106,7 @@ class SettingsFeedbackFlowTest {
             f.platformLanguage = SettingsLanguage("de", Locale.GERMAN, Locale.ENGLISH)
             f.hold = true
             var view = f.open(SettingsMenu.Tab.SOCIAL)
-            repeat(9) { view = f.click(view, 300, y) }
+            repeat(9) { view = f.click(view, 330, y) }
             assertTrue("Deine Änderung kann" in f.feedback())
             assertEquals(1, f.writes.size)
         }
@@ -117,9 +117,9 @@ class SettingsFeedbackFlowTest {
         SettingsFlowFixture(temporary).use { f ->
             f.hold = true
             f.writeStatus = { _, body -> if ("false" in body) 503 else 200 }
-            val pending = f.click(f.open(SettingsMenu.Tab.SOCIAL), 300, y)
+            val pending = f.click(f.open(SettingsMenu.Tab.SOCIAL), 330, y)
             f.entered.get(5, TimeUnit.SECONDS)
-            f.click(pending, 300, y)
+            f.click(pending, 330, y)
             f.release.complete(Unit)
             f.dialog()
             val saved = f.dialog()
@@ -136,7 +136,7 @@ class SettingsFeedbackFlowTest {
         SettingsFlowFixture(temporary).use { f ->
             f.hold = true
             f.writeStatus = { _, _ -> 503 }
-            val pending = f.click(f.open(SettingsMenu.Tab.SOCIAL), 300, y)
+            val pending = f.click(f.open(SettingsMenu.Tab.SOCIAL), 330, y)
             f.entered.get(5, TimeUnit.SECONDS)
             f.menu.onClick(f.current, pending.close)
             assertEquals(f.current, f.closed.poll(5, TimeUnit.SECONDS))

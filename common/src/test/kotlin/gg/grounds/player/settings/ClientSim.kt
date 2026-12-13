@@ -87,6 +87,37 @@ internal object ClientSim {
             .flatMap { s -> (0 until MenuFonts.LINE_HEIGHT).map { s.glyph(it) to (s to it) } }
             .toMap()
 
+    private fun role(font: Key?): MenuFonts.Role? =
+        MenuFonts.Role.entries.firstOrNull {
+            font?.value()?.startsWith("menu/concept_${it.name.lowercase()}_") == true
+        }
+
+    /** Independent bitmap-width scan at the new provider height, as in BitmapProvider. */
+    internal fun roleAdvance(ch: Char, role: MenuFonts.Role): Int {
+        if (ch == ' ') return 4
+        val provider = VanillaFonts.providers.first { it.chars.any { row -> ch in row } }
+        val row = provider.chars.indexOfFirst { ch in it }
+        val col = provider.chars[row].indexOf(ch)
+        val image = VanillaFonts.texture(provider)
+        val cw = image.width / provider.chars[0].length
+        val chh = image.height / provider.chars.size
+        var right = -1
+        for (x in 0 until cw) for (y in 0 until chh) if (
+            image.getRGB(col * cw + x, row * chh + y) ushr 24 != 0
+        )
+            right = maxOf(right, x)
+        val height = kotlin.math.floor(provider.height * role.size / 8.0 + .5).toInt()
+        return (.5f + (right + 1) * height.toFloat() / chh).toInt() + 1
+    }
+
+    private fun roleBounds(ch: Char, role: MenuFonts.Role): Pair<Int, Int> {
+        if (ch == ' ') return 0 to 9
+        val provider = VanillaFonts.providers.first { it.chars.any { row -> ch in row } }
+        val scale = role.size / 8.0
+        val top = kotlin.math.floor((7 - provider.ascent) * scale + .5).toInt()
+        return top to top + kotlin.math.floor(provider.height * scale + .5).toInt()
+    }
+
     /** Flattens the body into lines of glyphs, the way the client lays it out. */
     fun lines(body: Component): List<List<Glyph>> {
         val lines = mutableListOf(mutableListOf<Glyph>())
@@ -109,10 +140,20 @@ internal object ClientSim {
                                     c.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE,
                                 )
                             else ->
-                                MenuFonts.textWidth(
-                                    ch.toString(),
-                                    c.decoration(TextDecoration.BOLD) == TextDecoration.State.TRUE,
-                                )
+                                role(c.font())?.let {
+                                    roleAdvance(ch, it) +
+                                        if (
+                                            c.decoration(TextDecoration.BOLD) ==
+                                                TextDecoration.State.TRUE
+                                        )
+                                            1
+                                        else 0
+                                }
+                                    ?: MenuFonts.textWidth(
+                                        ch.toString(),
+                                        c.decoration(TextDecoration.BOLD) ==
+                                            TextDecoration.State.TRUE,
+                                    )
                         }
                     lines.last() += Glyph(adv, c.font(), ch, click, hover)
                 }
@@ -159,11 +200,13 @@ internal object ClientSim {
                             )
                         else -> {
                             val dy = g.font?.value()?.substringAfterLast('_')?.toIntOrNull() ?: 0
+                            val bounds =
+                                role(g.font)?.let { roleBounds(g.ch, it) } ?: textBounds(g.ch)
                             Area(
                                 x,
-                                top + dy + textBounds(g.ch).first,
+                                top + dy + bounds.first,
                                 x + g.advance,
-                                top + dy + textBounds(g.ch).second,
+                                top + dy + bounds.second,
                                 g.ch != ' ',
                                 g.click,
                                 g.hover,
@@ -256,7 +299,8 @@ internal object ClientSim {
         for (label in canvas.elements.filterIsInstance<Element.Label>()) {
             val line = label.y / MenuFonts.LINE_HEIGHT
             val ink =
-                if (label.title)
+                if (label.role != null) MenuFonts.roleInk(label.text, label.role, label.bold)
+                else if (label.title)
                     UiRect(
                         0,
                         -MenuFonts.TITLE_TOP_OVERHANG,

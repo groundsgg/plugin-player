@@ -32,20 +32,24 @@ class SettingsRendererTest {
                     voiceStatus = VoiceStatus(true, "Team Red"),
                 )
             val canvas = SettingsRenderer.render(state, SettingsUiState(tab), metrics, text)
-            assertEquals(356, canvas.width)
+            assertEquals(384, canvas.width)
             val labels = canvas.elements.filterIsInstance<Element.Label>()
             assertTrue(
                 labels.any {
-                    it.text == text(SettingsMessage.SETTINGS_TITLE) && it.bold && !it.title
+                    it.text == text(SettingsMessage.SETTINGS_TITLE) &&
+                        it.role == MenuFonts.Role.HEADER &&
+                        !it.title
                 }
             )
             assertFalse(labels.any { it.text == "?" })
             val art = canvas.elements.filterIsInstance<Element.Art>()
             val heading =
                 labels.single {
-                    it.text == text(SettingsMessage.SETTINGS_TITLE) && it.bold && !it.title
+                    it.text == text(SettingsMessage.SETTINGS_TITLE) &&
+                        it.role == MenuFonts.Role.HEADER &&
+                        !it.title
                 }
-            val headingInk = MenuFonts.inkBounds(heading.text, heading.bold)
+            val headingInk = MenuFonts.roleInk(heading.text, MenuFonts.Role.HEADER, heading.bold)
             assertTrue(
                 kotlin.math.abs(
                     heading.x + headingInk.x + headingInk.width / 2.0 -
@@ -53,10 +57,10 @@ class SettingsRendererTest {
                 ) <= .5
             )
             assertTrue(
-                art.single { it.sprite == MenuArt.v4Close }.x >= heading.x + heading.width + 9
+                art.single { it.sprite == MenuArt.materialClose }.x >= heading.x + heading.width + 9
             )
-            assertEquals(6, art.count { it.y == 40 && it.sprite in MenuArt.v4Icons.values })
-            assertFalse(art.any { it.sprite == MenuArt.iconHand })
+            assertEquals(6, art.count { it.y == 51 && it.sprite in MenuArt.conceptIcons.values })
+            assertEquals(tab == SettingsMenu.Tab.REGION, art.any { it.sprite == MenuArt.iconHand })
             assertFalse(art.any { it.sprite == MenuArt.divider })
             for (switch in
                 art.filter { it.sprite == MenuArt.toggleOn || it.sprite == MenuArt.toggleOff }) {
@@ -71,18 +75,22 @@ class SettingsRendererTest {
                 )
             }
             for (other in SettingsMenu.Tab.entries) {
-                assertTrue(
-                    labels.any {
-                        it.text == text(other.label) &&
-                            it.y + MenuFonts.inkBounds(it.text, it.bold).y == 66 &&
-                            it.bold
-                    }
+                val hover =
+                    canvas.elements
+                        .filterIsInstance<Element.Hit>()
+                        .single { it.action == other.key }
+                        .hover
+                assertEquals(
+                    text(other.label),
+                    net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+                        .plainText()
+                        .serialize(assertNotNull(hover)),
                 )
                 assertTrue(
                     canvas.elements.filterIsInstance<Element.Hit>().any { it.action == other.key }
                 )
             }
-            assertEquals(330, metrics.cardWidth)
+            assertEquals(372, metrics.cardWidth)
             assertEquals(36, metrics.cardHeight)
             assertTrue(
                 canvas.elements
@@ -165,7 +173,10 @@ class SettingsRendererTest {
             val art = canvas.elements.filterIsInstance<Element.Art>()
             val fills =
                 art.filter {
-                    it.sprite.name.startsWith("v4_frame_") ||
+                    it.sprite.name.startsWith("v4_aligned_navigation") ||
+                        it.sprite.name.startsWith("v4_concept_card") ||
+                        it.sprite.name.startsWith("v4_concept_map_backdrop") ||
+                        it.sprite.name.startsWith("v4_frame_") ||
                         it.sprite.name.startsWith("v4_header") ||
                         it.sprite.name.startsWith("v4_card") ||
                         it.sprite.name.startsWith("v4_compact_card") ||
@@ -245,13 +256,14 @@ class SettingsRendererTest {
             )
         val surfaces =
             canvas.elements.filterIsInstance<Element.Art>().filter {
-                it.sprite.name.startsWith("v4_frame_fill") ||
+                it.sprite.name.startsWith("v4_aligned_navigation") ||
+                    it.sprite.name.startsWith("v4_frame_fill") ||
                     it.sprite.name.startsWith("v4_card") ||
                     it.sprite.name.startsWith("v4_compact_card") ||
                     it.sprite.name.startsWith("v4_compact_frame") ||
                     it.sprite.name.startsWith("v4_map_backdrop")
             }
-        for (y in 99 until canvas.lineCount * 9) for (x in 3 until canvas.width - 4) {
+        for (y in 108 until canvas.lineCount * 9) for (x in 3 until canvas.width - 4) {
             val inside =
                 x >= popup.x &&
                     x < popup.x + popup.width &&
@@ -395,16 +407,19 @@ class SettingsRendererTest {
                 val name =
                     if (language.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
                     else language.name
-                assertTrue(MenuFonts.textWidth(name) + 5 <= MenuArt.v4LanguageWide.width - 18, name)
+                assertTrue(
+                    MenuFonts.textWidth(name) + 5 <= MenuArt.materialPopupOption.width - 18,
+                    name,
+                )
                 assertEquals(
                     SettingsRenderer.languageChoice(index),
-                    ClientSim.clickAt(canvas, p.x + 20, p.y + 36 + index * 18 + 9),
+                    ClientSim.clickAt(canvas, p.x + 30, p.y + 63 + index * 27 + 9),
                 )
             }
             assertTrue(
                 canvas.elements
                     .filterIsInstance<Element.Label>()
-                    .filter { it.y == 72 }
+                    .filter { it.y == 90 }
                     .all { it.color.value() == 0x666666 }
             )
         }

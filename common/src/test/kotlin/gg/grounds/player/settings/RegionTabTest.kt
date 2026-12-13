@@ -45,7 +45,7 @@ class RegionTabTest {
     /** The canvas pixel of a place on the map. */
     private fun at(lat: Double, lon: Double): Pair<Int, Int> =
         WorldMap.project(lat, lon).let { (x, y) ->
-            SettingsMenu.X + x to SettingsRenderer.MAP_TOP + y
+            9 + (x + 1) * 366 / 332 to SettingsRenderer.MAP_TOP + (y + 1) * 146 / 132
         }
 
     @Test
@@ -64,12 +64,12 @@ class RegionTabTest {
                 text(SettingsMessage.REGION_CHOOSE_CONTINENT),
                 labels
                     .single {
-                        it.y == 81 && it.text == text(SettingsMessage.REGION_CHOOSE_CONTINENT)
+                        it.y == 90 && it.text == text(SettingsMessage.REGION_CHOOSE_CONTINENT)
                     }
                     .text,
                 "Manual selection must replace the map instruction in the same row",
             )
-            assertTrue(labels.filter { it.y == 81 }.all { it.x + it.width <= 343 })
+            assertTrue(labels.filter { it.y == 90 }.all { it.x + it.width <= 375 })
             val hits = choosing.elements.filterIsInstance<Element.Hit>()
             assertTrue(hits.any { it.action == RegionTab.AUTOMATIC })
             assertEquals(
@@ -78,7 +78,7 @@ class RegionTabTest {
             )
             assertTrue(
                 choosing.elements.filterIsInstance<Element.Art>().any {
-                    it.sprite == MenuArt.v4ModeAutomatic
+                    it.sprite == MenuArt.materialModeAutomatic
                 }
             )
             ClientSim.assertWellFormed(choosing)
@@ -101,7 +101,7 @@ class RegionTabTest {
                 }
             val label = canvas.elements.filterIsInstance<Element.Label>().first { it.text == name }
             assertTrue(label.x + label.width <= cue.x - 1, name)
-            assertTrue(cue.x + cue.sprite.width <= 343)
+            assertTrue(cue.x + cue.sprite.width <= 375)
         }
     }
 
@@ -215,15 +215,21 @@ class RegionTabTest {
         for (c in variants) {
             val labels = c.elements.filterIsInstance<Element.Label>()
             val modes =
-                labels.filter { it.y == SettingsRenderer.REGION_CARD_TOP + 11 }.sortedBy { it.x }
+                labels
+                    .filter {
+                        it.y in
+                            SettingsRenderer.REGION_CARD_TOP + 6 until
+                                SettingsRenderer.REGION_CARD_TOP + 24 && it.x >= 207
+                    }
+                    .sortedBy { it.x }
             assertEquals(2, modes.size)
             modes.forEachIndexed { index, label ->
-                assertTrue(label.x >= SettingsMenu.X + 204 + index * 63)
-                assertTrue(label.x + label.width <= SettingsMenu.X + 204 + (index + 1) * 63)
+                assertTrue(label.x >= 207 + index * 81)
+                assertTrue(label.x + label.width <= 207 + (index + 1) * 81)
                 assertTrue(label.y + 8 <= SettingsRenderer.REGION_CARD_TOP + 22)
             }
             assertTrue(modes[0].x + modes[0].width <= modes[1].x)
-            assertTrue(modes[1].x + modes[1].width <= SettingsMenu.X + WorldMap.WIDTH)
+            assertTrue(modes[1].x + modes[1].width <= 375)
             assertEquals(
                 1,
                 c.elements.filterIsInstance<Element.Art>().count {
@@ -241,7 +247,7 @@ class RegionTabTest {
                 c.elements.filterIsInstance<Element.Label>().single {
                     it.text == text(SettingsMessage.REGION_MENU_HINT)
                 }
-            assertEquals(81, hint.y, language)
+            assertEquals(90, hint.y, language)
             val heading =
                 c.elements.filterIsInstance<Element.Label>().single {
                     it.text == text(SettingsMessage.REGION_MENU_TITLE)
@@ -249,7 +255,7 @@ class RegionTabTest {
             assertEquals(heading.y, hint.y)
             assertTrue(heading.x + heading.width + 9 <= hint.x)
             assertTrue(hint.x >= SettingsMenu.X + 12)
-            assertTrue(hint.x + hint.width <= SettingsMenu.X + WorldMap.WIDTH)
+            assertTrue(hint.x + hint.width <= 375)
         }
     }
 
@@ -277,7 +283,7 @@ class RegionTabTest {
             }
             tags.forEachIndexed { i, tag ->
                 assertTrue(
-                    tag[0] >= SettingsMenu.X && tag[0] + tag[2] <= SettingsMenu.X + WorldMap.WIDTH,
+                    tag[0] >= SettingsMenu.X && tag[0] + tag[2] <= 375,
                     "$language: tag $i leaves the map",
                 )
                 assertTrue(dots.none { overlaps(tag, it) }, "$language: tag $i covers a datacentre")

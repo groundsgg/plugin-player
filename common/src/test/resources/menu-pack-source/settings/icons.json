@@ -10,7 +10,12 @@
   },
   "chat": {
     "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
-    "crop": [4, 4, 12, 12],
+    "crop": [
+      4,
+      4,
+      12,
+      12
+    ],
     "maskNeutralBackground": true
   },
   "alerts": {
@@ -27,7 +32,12 @@
   },
   "private_messages": {
     "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
-    "crop": [4, 4, 12, 12],
+    "crop": [
+      4,
+      4,
+      12,
+      12
+    ],
     "maskNeutralBackground": true
   },
   "party_invites": {
@@ -35,7 +45,12 @@
   },
   "global_chat": {
     "entry": "assets/minecraft/textures/gui/sprites/social_interactions/mute_button.png",
-    "crop": [4, 4, 12, 12],
+    "crop": [
+      4,
+      4,
+      12,
+      12
+    ],
     "maskNeutralBackground": true
   },
   "party_voice": {
@@ -43,11 +58,21 @@
   },
   "voice_hints": {
     "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
-    "crop": [0, 0, 16, 16]
+    "crop": [
+      0,
+      0,
+      16,
+      16
+    ]
   },
   "voice": {
     "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
-    "crop": [0, 0, 16, 16]
+    "crop": [
+      0,
+      0,
+      16,
+      16
+    ]
   },
   "mention_sound": {
     "entry": "assets/minecraft/textures/item/name_tag.png"
@@ -60,7 +85,12 @@
   },
   "match_sound": {
     "entry": "assets/minecraft/textures/gui/sprites/icon/music_notes.png",
-    "crop": [0, 0, 16, 16]
+    "crop": [
+      0,
+      0,
+      16,
+      16
+    ]
   },
   "sidebar": {
     "entry": "assets/minecraft/textures/gui/sprites/icon/news.png"
@@ -73,5 +103,8 @@
   },
   "region_preference": {
     "entry": "assets/minecraft/textures/item/compass_16.png"
+  },
+  "concept_voice_hints": {
+    "entry": "assets/minecraft/textures/gui/sprites/icon/info.png"
   }
 }

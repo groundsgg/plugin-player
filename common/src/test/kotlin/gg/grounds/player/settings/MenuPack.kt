@@ -31,6 +31,10 @@ internal object MenuPack {
         }
         put("assets/grounds/font/menu/art.json", artFontJson().toByteArray())
         put("assets/grounds/font/menu/title.json", titleFontJson().toByteArray())
+        for (role in MenuFonts.Role.entries) for (dy in 0 until 9) put(
+            "assets/grounds/font/menu/concept_${role.name.lowercase()}_$dy.json",
+            roleFontJson(role, dy).toByteArray(),
+        )
         for (sprite in MenuArt.sprites) put(texturePath(sprite), png(image(sprite)))
         for (shader in listOf("gui.vsh", "gui.fsh")) {
             val path = "assets/minecraft/shaders/core/$shader"
@@ -154,6 +158,38 @@ internal object MenuPack {
                             addProperty("file", p.file)
                             addProperty("ascent", p.ascent - dy)
                             addProperty("height", p.height)
+                            add("chars", JsonArray().apply { rows.forEach(::add) })
+                        }
+                    }
+        )
+
+    private fun roleFontJson(role: MenuFonts.Role, dy: Int): String =
+        providers(
+            listOf(
+                JsonObject().apply {
+                    addProperty("type", "space")
+                    add("advances", JsonObject().apply { addProperty(" ", 4) })
+                }
+            ) +
+                VanillaFonts.providers
+                    .map { p -> p to p.chars.map(::keepLabelRange) }
+                    .filter { (_, rows) -> rows.any { row -> row.any { it != '\u0000' } } }
+                    .map { (p, rows) ->
+                        JsonObject().apply {
+                            addProperty("type", "bitmap")
+                            addProperty("file", p.file)
+                            addProperty(
+                                "height",
+                                kotlin.math.floor(p.height * role.size / 8.0 + .5).toInt(),
+                            )
+                            addProperty(
+                                "ascent",
+                                7 -
+                                    kotlin.math
+                                        .floor((7 - p.ascent) * role.size / 8.0 + .5)
+                                        .toInt() -
+                                    dy,
+                            )
                             add("chars", JsonArray().apply { rows.forEach(::add) })
                         }
                     }

@@ -48,7 +48,13 @@ class TextureCompositionTest {
                     val innerX = if (sx == 0) x >= 5 else x < 4
                     val innerY = if (sy == 0) y >= 5 else y < 4
                     val expected =
-                        if (innerX && innerY) inventory.getRGB(80, 40)
+                        if (sy == 0)
+                            MenuPack.image(
+                                    if (sx == 0) MenuArt.materialTopLeft
+                                    else MenuArt.materialTopRight
+                                )
+                                .getRGB(x, y)
+                        else if (innerX && innerY) inventory.getRGB(80, 40)
                         else inventory.getRGB(sx + x, sy + y)
                     val actual = panel.getRGB(dx + x, dy + y)
                     assertEquals(expected ushr 24, actual ushr 24, "$tab alpha $sx,$sy at $x,$y")
@@ -266,7 +272,9 @@ class TextureCompositionTest {
                 text,
             )
         val close =
-            canvas.elements.filterIsInstance<Element.Art>().single { it.sprite == MenuArt.v4Close }
+            canvas.elements.filterIsInstance<Element.Art>().single {
+                it.sprite == MenuArt.materialClose
+            }
         assertEquals(canvas.width - 31, close.x)
         assertEquals(9, close.y)
     }

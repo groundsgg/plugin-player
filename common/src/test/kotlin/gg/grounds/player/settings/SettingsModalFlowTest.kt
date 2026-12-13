@@ -16,14 +16,14 @@ class SettingsModalFlowTest {
     fun `old actual header X cannot close popup while popup X and native Done retain distinct effects`() {
         SettingsFlowFixture(temporary).use { f ->
             val main = f.open()
-            val oldHeader = f.token(main, 330, 15)
-            val popup = f.click(main, 230, SettingsRenderer.metrics.contentTop + 18)
+            val oldHeader = f.token(main, 360, 18)
+            val popup = f.click(main, 320, SettingsRenderer.metrics.contentTop + 18)
             f.menu.onClick(f.current, oldHeader)
             assertTrue(f.closed.isEmpty(), "Old header X must not close the new popup")
             assertTrue(f.shown.isEmpty())
-            val restored = f.click(popup, 245, 120)
+            val restored = f.click(popup, 290, 54)
             assertTrue(f.closed.isEmpty(), "Popup X closes only the popup")
-            val next = f.click(restored, 230, SettingsRenderer.metrics.contentTop + 18)
+            val next = f.click(restored, 320, SettingsRenderer.metrics.contentTop + 18)
             f.menu.onClick(f.current, next.close)
             assertEquals(
                 f.current,
@@ -38,22 +38,22 @@ class SettingsModalFlowTest {
     fun `opening cancelling and reopening invalidates background and popup revisions`() {
         SettingsFlowFixture(temporary).use { f ->
             val main = f.open()
-            val open = f.token(main, 230, SettingsRenderer.metrics.contentTop + 18)
+            val open = f.token(main, 320, SettingsRenderer.metrics.contentTop + 18)
             val backgroundTab = f.token(main, "Region")
             // Every tab is in the background; the original field itself is also stale.
-            val popup = f.click(main, 230, SettingsRenderer.metrics.contentTop + 18)
-            assertNull(ClientSim.clickAt(popup.body, 330, 15), "Main X must be blocked")
-            val german = f.token(popup, 120, 185)
+            val popup = f.click(main, 320, SettingsRenderer.metrics.contentTop + 18)
+            assertNull(ClientSim.clickAt(popup.body, 360, 18), "Main X must be blocked")
+            val german = f.token(popup, 120, 162)
             f.menu.onClick(f.current, open)
             f.menu.onClick(f.current, backgroundTab)
             assertTrue(f.shown.isEmpty())
-            val closed = f.click(popup, 245, 120)
+            val closed = f.click(popup, 290, 54)
             f.menu.onClick(f.current, german)
             assertTrue(f.shown.isEmpty())
-            val again = f.click(closed, 230, SettingsRenderer.metrics.contentTop + 18)
+            val again = f.click(closed, 320, SettingsRenderer.metrics.contentTop + 18)
             f.menu.onClick(f.current, german)
             assertTrue(f.shown.isEmpty())
-            f.click(again, 120, 167) // same English preference
+            f.click(again, 120, 135) // same English preference
             assertEquals(2, f.requests.size)
             assertTrue(f.writes.isEmpty())
         }
@@ -63,15 +63,15 @@ class SettingsModalFlowTest {
     fun `double language click saves once and two rapid choices keep FIFO order`() {
         SettingsFlowFixture(temporary).use { f ->
             f.hold = true
-            val popup = f.click(f.open(), 230, SettingsRenderer.metrics.contentTop + 18)
-            val german = f.token(popup, 120, 185)
+            val popup = f.click(f.open(), 320, SettingsRenderer.metrics.contentTop + 18)
+            val german = f.token(popup, 120, 162)
             f.menu.onClick(f.current, german)
             val pending = f.dialog()
             f.entered.get(5, TimeUnit.SECONDS)
             f.menu.onClick(f.current, german)
             assertTrue(f.shown.isEmpty())
-            val secondPopup = f.click(pending, 230, SettingsRenderer.metrics.contentTop + 18)
-            val french = f.click(secondPopup, 120, 203)
+            val secondPopup = f.click(pending, 320, SettingsRenderer.metrics.contentTop + 18)
+            val french = f.click(secondPopup, 120, 189)
             assertEquals(1, f.writes.size, "Second write must wait behind the first")
             f.menu.onClick(f.current, french.close)
             f.release.complete(Unit)
@@ -95,11 +95,11 @@ class SettingsModalFlowTest {
     fun `native close discards popup and its tokens while accepting the held save`() {
         SettingsFlowFixture(temporary).use { f ->
             f.hold = true
-            val popup = f.click(f.open(), 230, SettingsRenderer.metrics.contentTop + 18)
-            val selected = f.click(popup, 120, 185)
+            val popup = f.click(f.open(), 320, SettingsRenderer.metrics.contentTop + 18)
+            val selected = f.click(popup, 120, 162)
             f.entered.get(5, TimeUnit.SECONDS)
-            val reopenedPopup = f.click(selected, 230, SettingsRenderer.metrics.contentTop + 18)
-            val oldChoice = f.token(reopenedPopup, 120, 203)
+            val reopenedPopup = f.click(selected, 320, SettingsRenderer.metrics.contentTop + 18)
+            val oldChoice = f.token(reopenedPopup, 120, 189)
             f.menu.onClick(f.current, reopenedPopup.close)
             assertEquals(f.current, f.closed.poll(5, TimeUnit.SECONDS))
             f.menu.onClick(f.current, oldChoice)
@@ -116,9 +116,9 @@ class SettingsModalFlowTest {
     fun `late language response cannot notify or redraw a replacement connection`() {
         SettingsFlowFixture(temporary).use { f ->
             f.hold = true
-            val popup = f.click(f.open(), 230, SettingsRenderer.metrics.contentTop + 18)
-            val oldChoice = f.token(popup, 120, 203)
-            f.click(popup, 120, 185)
+            val popup = f.click(f.open(), 320, SettingsRenderer.metrics.contentTop + 18)
+            val oldChoice = f.token(popup, 120, 189)
+            f.click(popup, 120, 162)
             f.entered.get(5, TimeUnit.SECONDS)
             val previous = f.current
             f.menu.forget(previous)
@@ -148,12 +148,12 @@ class SettingsModalFlowTest {
                 }
             }
             try {
-                val popup = f.click(f.open(), 230, SettingsRenderer.metrics.contentTop + 18)
-                val pendingGerman = f.click(popup, 120, 185)
+                val popup = f.click(f.open(), 320, SettingsRenderer.metrics.contentTop + 18)
+                val pendingGerman = f.click(popup, 120, 162)
                 f.entered.get(5, TimeUnit.SECONDS)
                 val secondPopup =
-                    f.click(pendingGerman, 230, SettingsRenderer.metrics.contentTop + 18)
-                f.click(secondPopup, 120, 203)
+                    f.click(pendingGerman, 320, SettingsRenderer.metrics.contentTop + 18)
+                f.click(secondPopup, 120, 189)
                 f.release.complete(Unit)
                 secondEntered.get(5, TimeUnit.SECONDS)
                 val olderCompletion = f.dialog()
