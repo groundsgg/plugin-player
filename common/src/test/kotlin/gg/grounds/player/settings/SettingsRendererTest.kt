@@ -419,9 +419,20 @@ class SettingsRendererTest {
                     if (language.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
                     else language.name
                 assertTrue(
-                    MenuFonts.textWidth(name) + 5 <= MenuArt.materialPopupOption.width - 18,
+                    MenuFonts.textWidth(name) <= MenuArt.materialPopupOption.width - 48,
                     name,
                 )
+                val optionY = p.y + 63 + index * 27
+                val label =
+                    canvas.drawingLayers().last().filterIsInstance<Element.Label>().single {
+                        it.text == name && it.y in optionY until optionY + 18
+                    }
+                assertEquals(if (index == selected) 0x101010 else 0xffffff, label.color.value())
+                val nameInk = MenuFonts.inkBounds(name, false)
+                assertTrue(
+                    kotlin.math.abs(label.x + nameInk.x + nameInk.width / 2.0 - (p.x + 117)) <= .5
+                )
+                assertTrue(label.x + nameInk.x + nameInk.width <= p.x + 22 + 166)
                 assertEquals(
                     SettingsRenderer.languageChoice(index),
                     ClientSim.clickAt(canvas, p.x + 30, p.y + 63 + index * 27 + 9),

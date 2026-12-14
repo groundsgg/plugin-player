@@ -101,7 +101,7 @@ class HeaderTabModeRefinementTest {
                 val selected = (index == 0) == (region == null)
                 val label =
                     canvas.elements.filterIsInstance<Element.Label>().single {
-                        it.text == name && it.x >= 207 && it.y >= SettingsRenderer.REGION_CARD_TOP
+                        it.text == name && it.x >= 171 && it.y >= SettingsRenderer.REGION_CARD_TOP
                     }
                 assertFalse(label.bold)
                 assertNull(label.role)
@@ -143,7 +143,7 @@ class HeaderTabModeRefinementTest {
             )
         val label =
             canvas.elements.filterIsInstance<Element.Label>().single {
-                it.text == text(SettingsMessage.REGION_MODE_AUTOMATIC) && it.x >= 207
+                it.text == text(SettingsMessage.REGION_MODE_AUTOMATIC) && it.x >= 171
             }
         val ink = MenuFonts.inkBounds(label.text)
         val image = ConceptCompositionPreviewTest().nativePreview(canvas)

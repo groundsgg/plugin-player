@@ -5,7 +5,9 @@ import java.awt.image.BufferedImage
 /** Actual Vanilla inventory, background and widget pixels, at native pixel scale. */
 internal object SettingsArtwork {
     fun image(sprite: MenuSprite): BufferedImage {
-        if (sprite.font == MenuFonts.CURRENT_ART) return CurrentIconSource.image(sprite)
+        if (sprite.font == MenuFonts.CURRENT_ART)
+            return if (sprite.name.startsWith("v4_material_")) material(sprite)
+            else CurrentIconSource.image(sprite)
         if (sprite == MenuArt.popupSurface) {
             return BufferedImage(sprite.width, sprite.height, BufferedImage.TYPE_INT_ARGB).apply {
                 val g = createGraphics()
@@ -349,22 +351,45 @@ internal object SettingsArtwork {
                     }
                 }
             "mode_automatic",
-            "mode_manual" ->
+            "mode_manual",
+            "mode_wide_automatic",
+            "mode_wide_manual" ->
                 BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).apply {
                     val g = createGraphics()
                     g.drawImage(
-                        widget(if (name == "mode_automatic") 0xe6bb36 else null, w / 2),
+                        widget(if (name.endsWith("_automatic")) 0xe6bb36 else null, w / 2),
                         0,
                         0,
                         null,
                     )
                     g.drawImage(
-                        widget(if (name == "mode_manual") 0xe6bb36 else null, w / 2),
+                        widget(if (name.endsWith("_manual")) 0xe6bb36 else null, w / 2),
                         w / 2,
                         0,
                         null,
                     )
                     g.dispose()
+                }
+            "mode_check_dark" ->
+                VanillaMaterials.marker(w, h).apply {
+                    for (y in 0 until h) for (x in 0 until w) {
+                        val alpha = getRGB(x, y) and -0x1000000
+                        setRGB(x, y, if (alpha == 0) 0 else alpha or 0x101010)
+                    }
+                }
+            "popup_selected_gold" ->
+                widget(0xe6bb36).apply {
+                    val marker = VanillaMaterials.marker(9, 8)
+                    for (y in 0 until marker.height) for (x in 0 until marker.width) {
+                        val alpha = marker.getRGB(x, y) and -0x1000000
+                        marker.setRGB(x, y, alpha or 0x101010)
+                    }
+                    VanillaMaterials.paste(
+                        this,
+                        marker,
+                        w - marker.width - 9,
+                        (h - marker.height) / 2,
+                    )
                 }
             "popup_selected" ->
                 widget().apply {

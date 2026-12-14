@@ -73,7 +73,7 @@ class CurrentIconFamilyTest {
     @Test
     fun `approved icons contain binary alpha and centered visible ink only`() {
         assertEquals(MenuArt.v4Icons.keys, MenuArt.currentIcons.keys)
-        for (sprite in MenuArt.sprites.filter { it.font == MenuFonts.CURRENT_ART }) {
+        for (sprite in MenuArt.sprites.filter { it.name.startsWith("v4_current_") }) {
             val image = MenuPack.image(sprite)
             val xs = mutableListOf<Int>()
             val ys = mutableListOf<Int>()

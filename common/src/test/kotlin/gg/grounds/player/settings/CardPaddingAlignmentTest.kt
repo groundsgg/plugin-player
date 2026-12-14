@@ -168,7 +168,12 @@ class CardPaddingAlignmentTest {
                 val hint = text(key).replace("…", "...")
                 val block =
                     SettingsLayout.textBlock(
-                        SettingsRenderer.wrap(title, width, true, MenuFonts.Role.LABEL),
+                        SettingsRenderer.wrap(
+                            title,
+                            if (card.title == SettingsMessage.SETTINGS_REGION) 317 else width,
+                            true,
+                            MenuFonts.Role.LABEL,
+                        ),
                         SettingsRenderer.wrap(hint, width, role = MenuFonts.Role.HINT),
                     )
                 rows += "$locale,${card.title},$width,${block.height},$title,$hint"

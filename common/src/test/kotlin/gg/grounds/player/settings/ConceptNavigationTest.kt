@@ -156,8 +156,8 @@ class ConceptNavigationTest {
                 )
             val mode =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.sprite == MenuArt.materialModeAutomatic ||
-                        it.sprite == MenuArt.materialModeManual
+                    it.sprite == MenuArt.materialModeWideAutomatic ||
+                        it.sprite == MenuArt.materialModeWideManual
                 }
             val labels =
                 listOf(
@@ -172,17 +172,25 @@ class ConceptNavigationTest {
                 assertEquals(1, matching.size, "$value matches=$matching")
                 val label = matching.single()
                 val ink = MenuFonts.inkBounds(value)
-                assertTrue(label.x + ink.x >= mode.x + index * 81 + 4)
-                assertTrue(label.x + ink.x + ink.width <= mode.x + index * 81 + 68)
+                assertTrue(label.x + ink.x >= mode.x + index * 99 + 9)
+                assertTrue(label.x + ink.x + ink.width <= mode.x + index * 99 + 82)
+                assertTrue(
+                    kotlin.math.abs(
+                        label.x + ink.x + ink.width / 2.0 - (mode.x + index * 99 + 49.5)
+                    ) <= 1.0
+                )
+                assertTrue(
+                    kotlin.math.abs(label.y + ink.y + ink.height / 2.0 - (mode.y + 10.0)) <= 1.0
+                )
                 assertTrue(label.y + ink.y >= mode.y + 2)
                 assertTrue(label.y + ink.y + ink.height <= mode.y + 16)
             }
             val check =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.sprite == MenuArt.v4ModeCheck
+                    it.sprite == MenuArt.materialModeCheckDark
                 }
             assertTrue(
-                check.x + check.sprite.width <= mode.x + (if (region == null) 81 else 162) - 4
+                check.x + check.sprite.width <= mode.x + (if (region == null) 99 else 198) - 9
             )
             ClientSim.assertNoCoveredText(canvas)
             ClientSim.assertHitsExact(canvas)
@@ -209,7 +217,7 @@ class ConceptNavigationTest {
                         SettingsRenderer.languageChoice(choice),
                         ClientSim.clickAt(canvas, x, py),
                     )
-                    assertNotNull(ClientSim.hoverAt(canvas, x, py))
+                    assertNull(ClientSim.hoverAt(canvas, x, py))
                 }
             }
             assertEquals(

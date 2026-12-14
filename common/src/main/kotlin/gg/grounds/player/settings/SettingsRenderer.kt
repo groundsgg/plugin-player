@@ -451,7 +451,7 @@ internal object SettingsRenderer {
             val x = p.x + 22
             val y = p.y + 63 + index * 27
             c.art(
-                if (index == selected) MenuArt.materialPopupSelected
+                if (index == selected) MenuArt.materialPopupSelectedGold
                 else MenuArt.materialPopupOption,
                 x,
                 y,
@@ -459,12 +459,13 @@ internal object SettingsRenderer {
             val label =
                 if (language.code == null) text(SettingsMessage.SETTINGS_CLIENT_DEFAULT)
                 else language.name
-            c.centeredLabel(label, UiRect(x, y, 190, 18))
-            val hint =
-                if (language.code == null)
-                    label + "\n" + text(SettingsMessage.SETTINGS_CLIENT_DEFAULT_HINT)
-                else label + "\n/lang " + language.code
-            c.hit(x, y, 190, 18, languageChoice(index), Component.text(hint))
+            // Equal gutters keep every name centered and clear of the selection marker.
+            c.centeredLabel(
+                label,
+                UiRect(x + 24, y, 142, 18),
+                if (index == selected) ink else NamedTextColor.WHITE,
+            )
+            c.hit(x, y, 190, 18, languageChoice(index))
         }
     }
 
@@ -527,14 +528,24 @@ internal object SettingsRenderer {
                 SettingsMenu.regionName(state.region.value, text),
                 tooltipValue = state.region.value ?: text(SettingsMessage.SETTINGS_NEAREST),
             )
-        val x = bounds.x + bounds.width - 171
+        val modeWidth = 99
+        val x = bounds.x + bounds.width - modeWidth * 2 - SettingsLayout.RIGHT_INSET
         display.tooltip
             ?.takeIf { state.region.status == SettingsMenu.SaveStatus.IDLE }
-            ?.let { c.hit(bounds.x + 36, bounds.y, 159, bounds.height, null, Component.text(it)) }
+            ?.let {
+                c.hit(
+                    bounds.x + 36,
+                    bounds.y,
+                    x - bounds.x - 45,
+                    bounds.height,
+                    null,
+                    Component.text(it),
+                )
+            }
         val y = bounds.y + SettingsLayout.face(bounds).height - 23
         c.art(
-            if (state.region.value == null) MenuArt.materialModeAutomatic
-            else MenuArt.materialModeManual,
+            if (state.region.value == null) MenuArt.materialModeWideAutomatic
+            else MenuArt.materialModeWideManual,
             x,
             y,
         )
@@ -543,26 +554,30 @@ internal object SettingsRenderer {
         val automatic = state.region.value == null
         c.centeredLabel(
             auto,
-            UiRect(x + 4, y + 2, 64, 14),
+            UiRect(x, y + 1, modeWidth, 18),
             if (automatic) ink else NamedTextColor.WHITE,
             shadow = !automatic,
         )
         c.centeredLabel(
             manual,
-            UiRect(x + 85, y + 2, 64, 14),
+            UiRect(x + modeWidth, y + 1, modeWidth, 18),
             if (automatic) NamedTextColor.WHITE else ink,
             shadow = automatic,
         )
-        c.art(MenuArt.v4ModeCheck, x + (if (state.region.value == null) 71 else 152), y + 5)
+        c.art(
+            MenuArt.materialModeCheckDark,
+            x + (if (automatic) 0 else modeWidth) + modeWidth - 15,
+            y + 6,
+        )
         c.hit(
             x,
             bounds.y,
-            81,
+            modeWidth,
             bounds.height,
             if (state.region.value == null && !ui.choosingManualRegion) null
             else RegionTab.AUTOMATIC,
         )
-        c.hit(x + 81, bounds.y, 81, bounds.height, MANUAL_REGION)
+        c.hit(x + modeWidth, bounds.y, modeWidth, bounds.height, MANUAL_REGION)
     }
 
     private fun value(
