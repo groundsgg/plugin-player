@@ -417,6 +417,12 @@ internal object MenuArt {
         }
     val currentPopupLanguage = currentSprite("v4_current_popup_language", 18, 18)
 
+    // Append to the current font so published legacy artwork and glyphs remain unchanged.
+    val materialPopupSelectedGold = currentSprite("v4_material_popup_selected_gold", 190, 18)
+    val materialModeWideAutomatic = currentSprite("v4_material_mode_wide_automatic", 198, 18)
+    val materialModeWideManual = currentSprite("v4_material_mode_wide_manual", 198, 18)
+    val materialModeCheckDark = currentSprite("v4_material_mode_check_dark", 6, 7)
+
     private fun currentSprite(name: String, width: Int, height: Int): MenuSprite =
         MenuSprite(
                 name,

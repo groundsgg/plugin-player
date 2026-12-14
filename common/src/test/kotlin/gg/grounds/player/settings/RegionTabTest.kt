@@ -74,7 +74,7 @@ class RegionTabTest {
             )
             assertTrue(
                 choosing.elements.filterIsInstance<Element.Art>().any {
-                    it.sprite == MenuArt.materialModeAutomatic
+                    it.sprite == MenuArt.materialModeWideAutomatic
                 }
             )
             ClientSim.assertWellFormed(choosing)
@@ -216,13 +216,13 @@ class RegionTabTest {
                         it.y in
                             SettingsRenderer.REGION_CARD_TOP + 24 until
                                 SettingsRenderer.REGION_CARD_TOP +
-                                    SettingsRenderer.metrics.cardHeight - 5 && it.x >= 207
+                                    SettingsRenderer.metrics.cardHeight - 5 && it.x >= 171
                     }
                     .sortedBy { it.x }
             assertEquals(2, modes.size)
             modes.forEachIndexed { index, label ->
-                assertTrue(label.x >= 207 + index * 81)
-                assertTrue(label.x + label.width <= 207 + (index + 1) * 81)
+                assertTrue(label.x >= 171 + index * 99)
+                assertTrue(label.x + label.width <= 171 + (index + 1) * 99)
                 assertTrue(
                     label.y + 8 <=
                         SettingsRenderer.REGION_CARD_TOP + SettingsRenderer.metrics.cardHeight - 5
@@ -233,7 +233,7 @@ class RegionTabTest {
             assertEquals(
                 1,
                 c.elements.filterIsInstance<Element.Art>().count {
-                    it.sprite == MenuArt.v4ModeCheck
+                    it.sprite == MenuArt.materialModeCheckDark
                 },
             )
         }

@@ -99,7 +99,8 @@ class PopupRefinementTest {
                 elements.filterIsInstance<Element.Label>().filter { it.role == MenuFonts.Role.HINT }
             val options =
                 elements.filterIsInstance<Element.Art>().filter {
-                    it.sprite in listOf(MenuArt.materialPopupOption, MenuArt.materialPopupSelected)
+                    it.sprite in
+                        listOf(MenuArt.materialPopupOption, MenuArt.materialPopupSelectedGold)
                 }
             assertEquals(SettingsMenu.LANGUAGES.size, options.size)
             assertTrue(hint.all { it.x == options.first().x })

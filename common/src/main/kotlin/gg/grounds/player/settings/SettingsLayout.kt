@@ -67,7 +67,8 @@ internal object SettingsLayout {
                                 textBlock(
                                         SettingsRenderer.wrap(
                                             title,
-                                            width,
+                                            if (card.title == SettingsMessage.SETTINGS_REGION) 317
+                                            else width,
                                             true,
                                             MenuFonts.Role.LABEL,
                                         ),
@@ -147,7 +148,7 @@ internal object SettingsLayout {
     internal fun textWidth(card: SettingsCard): Int =
         when {
             card is SettingsCard.LanguageChoice -> 224
-            card.title == SettingsMessage.SETTINGS_REGION -> 155
+            card.title == SettingsMessage.SETTINGS_REGION -> 119
             card is SettingsCard.Preview || card is SettingsCard.VoiceStatus -> 224
             else -> TEXT_COLUMN_WIDTH
         }

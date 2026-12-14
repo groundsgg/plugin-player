@@ -74,12 +74,8 @@ class LanguageSettingsFlowTest {
             }
         menu.onClick(player, (open.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key())
         val popup = platform.dialog()
-        val choice =
-            nodes(popup.body).first {
-                (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
-                    "Deutsch\n/lang de" && it.clickEvent() != null
-            }
-        return (choice.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
+        val p = SettingsRenderer.LANGUAGE_POPUP
+        return checkNotNull(ClientSim.clickAt(popup.body, p.x + 30, p.y + 63 + 2 * 27 + 9))
     }
 
     @Test
@@ -100,25 +96,14 @@ class LanguageSettingsFlowTest {
                     (language.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key(),
                 )
                 val popup = platform.dialog()
-                val options =
-                    nodes(popup.body)
-                        .mapNotNull { it.hoverEvent()?.value() as? Component }
-                        .map(plain::serialize)
-                        .toSet()
-                assertTrue(
-                    "English\n/lang en" in options &&
-                        "Deutsch\n/lang de" in options &&
-                        "français\n/lang fr" in options &&
-                        "español\n/lang es" in options
+                val popupText = plain.serialize(popup.body)
+                for (language in SettingsMenu.LANGUAGES.drop(1)) assertTrue(
+                    language.name in popupText
                 )
-                val english =
-                    nodes(popup.body).first {
-                        (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
-                            "English\n/lang en" && it.clickEvent() != null
-                    }
+                val p = SettingsRenderer.LANGUAGE_POPUP
                 menu.onClick(
                     player,
-                    (english.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key(),
+                    checkNotNull(ClientSim.clickAt(popup.body, p.x + 30, p.y + 63 + 27 + 9)),
                 )
                 val again = platform.dialog()
                 val open =

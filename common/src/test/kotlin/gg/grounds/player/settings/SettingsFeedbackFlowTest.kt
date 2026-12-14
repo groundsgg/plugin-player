@@ -71,6 +71,13 @@ class SettingsFeedbackFlowTest {
             f.dialog()
             assertTrue("Your change" in f.feedback())
             assertEquals(2, f.requests.count { it.startsWith("GET") })
+            f.platformLanguage = SettingsLanguage(null, Locale.FRENCH, Locale.FRENCH)
+            val reopened = f.open()
+            assertNull(
+                f.language,
+                "Client default must remain automatic after a client language change",
+            )
+            assertTrue("Langue" in plain.serialize(reopened.body))
         }
     }
 

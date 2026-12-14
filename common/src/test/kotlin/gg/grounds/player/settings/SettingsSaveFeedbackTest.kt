@@ -121,7 +121,7 @@ class SettingsSaveFeedbackTest {
     }
 
     @Test
-    fun `all actual UTF8 bundles define every key and native language hover commands`() {
+    fun `all actual UTF8 bundles define every key and language names without redundant option hovers`() {
         val loader = SettingsMenu::class.java.classLoader
         for (suffix in listOf("", "_de", "_fr", "_es")) {
             val bundle =
@@ -172,11 +172,12 @@ class SettingsSaveFeedbackTest {
                     it.hover?.let(plain::serialize) == closeLabel
                 }
             )
-            for (language in SettingsMenu.LANGUAGES.drop(1)) assertTrue(
-                ClientSim.lines(canvas.render()).flatten().any {
-                    it.hover?.let(plain::serialize) == language.name + "\n/lang " + language.code
-                }
-            )
+            val p = SettingsRenderer.LANGUAGE_POPUP
+            for ((index, language) in SettingsMenu.LANGUAGES.withIndex()) {
+                if (language.code != null)
+                    assertTrue(language.name in plain.serialize(canvas.render()))
+                assertNull(ClientSim.hoverAt(canvas, p.x + 30, p.y + 63 + index * 27 + 9))
+            }
         }
     }
 
