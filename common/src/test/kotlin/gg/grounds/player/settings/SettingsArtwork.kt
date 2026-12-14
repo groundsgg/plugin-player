@@ -373,7 +373,8 @@ internal object SettingsArtwork {
             "mode_check_dark" ->
                 VanillaMaterials.marker(w, h).apply {
                     for (y in 0 until h) for (x in 0 until w) {
-                        setRGB(x, y, (getRGB(x, y) and -0x1000000) or 0x101010)
+                        val alpha = getRGB(x, y) and -0x1000000
+                        setRGB(x, y, if (alpha == 0) 0 else alpha or 0x101010)
                     }
                 }
             "popup_selected_gold" ->
