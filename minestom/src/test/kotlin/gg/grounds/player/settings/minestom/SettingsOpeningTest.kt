@@ -62,6 +62,32 @@ class SettingsOpeningTest {
         )
 
     @Test
+    fun `hub navigation uses one native footer with Done as the escape action`() {
+        val back = Key.key("grounds", "hub/back")
+        val view =
+            MinestomSettings.dialog(
+                SettingsDialog(
+                    dialog.title,
+                    dialog.body,
+                    dialog.width,
+                    dialog.done,
+                    dialog.close,
+                    Component.text("Back") to back,
+                )
+            ) as Dialog.Confirmation
+        assertEquals(100, view.yesButton().width())
+        assertEquals(100, view.noButton().width())
+        assertEquals(
+            back,
+            (view.yesButton().action() as net.minestom.server.dialog.DialogAction.Custom).key(),
+        )
+        assertEquals(
+            dialog.close,
+            (view.noButton().action() as net.minestom.server.dialog.DialogAction.Custom).key(),
+        )
+    }
+
+    @Test
     fun `settings dialog keeps native Notice close behavior and NONE after body clicks`() {
         MinecraftServer.init()
         val encoded =
@@ -120,6 +146,25 @@ class SettingsOpeningTest {
         } finally {
             owner.lock().unlock()
         }
+    }
+
+    @Test
+    fun `instant hub uses one bridge and accepts the next open after its synthetic close`() {
+        MinecraftServer.init()
+        val connection = RecordingConnection()
+        val player = player(connection)
+        assertTrue(MinestomSettings.beginShortcut(player))
+        MinestomSettings.showHubShortcut(player, dialog)
+        assertFalse(MinestomSettings.beginShortcut(player))
+        assertTrue(
+            MinestomSettings.acceptPong(
+                player,
+                connection.packets.filterIsInstance<PingPacket>().single().id(),
+            )
+        )
+        assertFalse(MinestomSettings.cancelShortcut(player))
+        assertEquals(1, connection.packets.filterIsInstance<ShowDialogPacket>().size)
+        assertTrue(MinestomSettings.beginShortcut(player))
     }
 
     @Test
