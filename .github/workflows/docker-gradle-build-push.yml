@@ -1,10 +1,11 @@
+---
 name: Docker Build
 
 # Publishes ghcr.io/groundsgg/plugin-player (edge on main, semver on tag).
 # The image carries the shaded JAR at /jar/plugin.jar so the platform bundle
 # can pull the plugin into the velocity proxy via the plugin-velocity-jar chart.
 
-on:
+"on":
   push:
     branches:
       - main
@@ -20,6 +21,8 @@ permissions:
 jobs:
   reusable:
     uses: groundsgg/.github/.github/workflows/docker-gradle-build-push.yml@main
+    with:
+      pr-local-snapshot: true
     secrets:
-      # See ci.yml: resolving Minestom 26.3 needs a token not scoped to this repository alone.
+      # See ci.yml for the cross-repository Minestom package token.
       PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
