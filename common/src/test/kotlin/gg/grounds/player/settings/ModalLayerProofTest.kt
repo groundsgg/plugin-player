@@ -145,6 +145,12 @@ class ModalLayerProofTest {
                         continue
                     }
                     val font = c.font() ?: continue
+                    if (font.value() == "menu/nav_hit") {
+                        // Transparent strip from the platform pack. Only its advance affects the
+                        // raster.
+                        x += 18
+                        continue
+                    }
                     if (font == MenuFonts.SPACE) {
                         x += spaces.getValue(ch)
                         continue

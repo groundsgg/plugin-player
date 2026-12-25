@@ -22,6 +22,7 @@ constructor(
     val done: Component,
     val close: Key,
     val back: Pair<Component, Key>? = null,
+    val titleInBody: Boolean = false,
 )
 
 /** A language preference already loaded for this connection, including client-language fallback. */

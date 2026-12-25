@@ -331,7 +331,10 @@ class SettingsOpeningTest {
                 val node =
                     nodes(body).first {
                         it.clickEvent() != null &&
-                            (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == hover
+                            // Skip the non-printing outline glyphs and their negative advance.
+                            (it.hoverEvent()?.value() as? Component)
+                                ?.let(plain::serialize)
+                                ?.dropWhile { ch -> ch in '\ue000'..'\uf8ff' } == hover
                     }
                 return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
             }
@@ -385,6 +388,7 @@ class SettingsOpeningTest {
             val opening =
                 connection.packets.filterIsInstance<ShowDialogPacket>().single().dialog()
                     as Dialog.Notice
+            assertEquals(Component.empty(), opening.metadata().title())
             val body = (opening.metadata().body().single() as DialogBody.PlainMessage).contents()
             val header = nodes(body).first { it.clickEvent() != null }
             val token = (header.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()

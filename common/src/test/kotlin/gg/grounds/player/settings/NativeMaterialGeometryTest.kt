@@ -102,6 +102,9 @@ class NativeMaterialGeometryTest {
                     action,
                     ClientSim.clickAt(canvas, close.x + 9, y),
                 )
+                for (y in listOf(close.y - 1, close.y + 18)) assertTrue(
+                    ClientSim.clickAt(canvas, close.x + 9, y) != action
+                )
                 val title =
                     canvas.visualElements().filterIsInstance<Element.Label>().single {
                         it.role == MenuFonts.Role.HEADER && (modal == null || it.y >= p.y)

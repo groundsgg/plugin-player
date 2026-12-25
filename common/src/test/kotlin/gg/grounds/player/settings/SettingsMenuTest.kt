@@ -212,8 +212,8 @@ class SettingsMenuTest {
         var returns = 0
         withMenu { menu, platform, _ ->
             menu.openFromHub(player) { returns++ }
-            val opening = assertNotNull(platform.shown.takeNext().second.back).second
-            val key = assertNotNull(platform.shown.takeNext().second.back).second
+            val opening = tabClick(platform.shown.takeNext().second, "Back")
+            val key = tabClick(platform.shown.takeNext().second, "Back")
             menu.onClick(player, opening)
             menu.onClick(TestPlayer(), key)
             assertEquals(0, returns)

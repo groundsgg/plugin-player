@@ -450,7 +450,7 @@ internal object MinestomSettings : SettingsPlatform<Player> {
     internal fun dialog(dialog: SettingsDialog): Dialog {
         val meta =
             DialogMetadata(
-                dialog.title,
+                if (dialog.titleInBody) Component.empty() else dialog.title,
                 dialog.title,
                 /* canCloseWithEscape = */ true,
                 /* pause = */ false,

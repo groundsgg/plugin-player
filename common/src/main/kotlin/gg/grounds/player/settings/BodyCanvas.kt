@@ -51,6 +51,7 @@ internal sealed interface Element {
         val h: Int,
         val action: Key?,
         val hover: Component? = null,
+        val navigation: Boolean = false,
     ) : Element
 }
 
@@ -75,6 +76,8 @@ internal sealed interface Element {
 internal class BodyCanvas(val width: Int, private val height: Int) {
     internal val elements = mutableListOf<Element>()
     private val modals = mutableListOf<Modal>()
+    val hasModal: Boolean
+        get() = modals.isNotEmpty()
 
     private data class Modal(
         val x: Int,
@@ -182,6 +185,11 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         )
     }
 
+    fun closeButton(x: Int, y: Int, action: Key, label: String) {
+        art(MenuArt.materialClose, x, y)
+        elements += Element.Hit(x, y, 18, 18, action, Component.text(label), navigation = true)
+    }
+
     fun hit(x: Int, y: Int, w: Int, h: Int, action: Key?, hover: Component? = null) = apply {
         elements += Element.Hit(x, y, w, h, action, hover)
     }
@@ -231,7 +239,7 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                     modal.elements.filterIsInstance<Element.Hit>().mapNotNull(modal::clip)
                 }
         hits
-            .filter { it.y < bottom && it.y + it.h > top }
+            .filter { !it.navigation && it.y < bottom && it.y + it.h > top }
             .sortedByDescending { minOf(bottom, it.y + it.h) - maxOf(top, it.y) }
             .forEach { hit ->
                 if (claimed.none { it.x < hit.x + hit.w && hit.x < it.x + it.w }) claimed += hit
@@ -245,6 +253,41 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         if (cursor < width) out += space(width - cursor)
         out += space(-width)
         cursor = 0
+
+        // The nav_hit bitmap uses a negative ascent to target a pixel on the following line.
+        for (hit in hits.filter { it.navigation }) {
+            val first = maxOf(hit.y, bottom)
+            val end = minOf(hit.y + hit.h, bottom + 9)
+            if (first >= end) continue
+            val label = requireNotNull(hit.hover) as TextComponent
+            val click =
+                ClickEvent.custom(
+                    clickKey(requireNotNull(hit.action)),
+                    BinaryTagHolder.binaryTagHolder("{}"),
+                )
+            // Row 62 in CompassOutline denotes a regular-width navigation icon.
+            val payload = (MenuFonts.textWidth(label.content()) shl 15) or (62 shl 9) or hit.x
+            out += space(hit.x)
+            for (y in first until end) {
+                val marker =
+                    Component.text(
+                            String(CharArray(8) { (0xe010 + (y - hit.y) * 8 + it).toChar() })
+                        )
+                        .font(Key.key("grounds", "menu/outline"))
+                        .color(TextColor.color(payload))
+                        .shadowColor(ShadowColor.none())
+                        .append(space(-16))
+                val tooltip = Component.text().append(marker).append(label).build()
+                out +=
+                    Component.text((0xe000 + y % 9).toChar())
+                        .font(Key.key("grounds", "menu/nav_hit"))
+                        .shadowColor(ShadowColor.none())
+                        .clickEvent(click)
+                        .hoverEvent(HoverEvent.showText(tooltip))
+                out += space(-18)
+            }
+            out += space(-hit.x)
+        }
 
         // A modal backdrop is emitted entirely on the first body line. Its absolute-Y fonts
         // keep the same glyph pixels/advances while every popup row draws strictly afterwards.

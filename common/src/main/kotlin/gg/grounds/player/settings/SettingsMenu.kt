@@ -352,11 +352,13 @@ class SettingsMenu<P : Audience>(
             val action = tokens.consume(session.tokenOwner, key) ?: return@onOwner
             if (action == BACK) {
                 val returnToHub = session.back ?: return@onOwner
+                runCatching { player.playSound(CLICK_SOUND) }
                 forget(player)
                 returnToHub()
                 return@onOwner
             }
             if (action == SettingsRenderer.CLOSE_MENU) {
+                runCatching { player.playSound(CLICK_SOUND) }
                 closeView(session)
                 return@onOwner
             }
@@ -959,17 +961,20 @@ class SettingsMenu<P : Audience>(
             clickKey: (Key) -> Key,
             text: (SettingsMessage) -> String,
             fromHub: Boolean = false,
-        ) =
-            SettingsDialog(
+        ): SettingsDialog {
+            // Modal backdrops have no hub font. Only the popup owns navigation until it closes.
+            if (fromHub && !canvas.hasModal) {
+                canvas.art(MenuArt.hubBack, 12, 9)
+                canvas.hit(12, 9, 18, 18, BACK, Component.text(text(SettingsMessage.SETTINGS_BACK)))
+            }
+            return SettingsDialog(
                 title = Component.text(text(SettingsMessage.SETTINGS_TITLE)),
                 body = canvas.render(clickKey),
                 width = canvas.width + BODY_SLACK,
                 done = Component.text(text(SettingsMessage.SETTINGS_DONE)),
                 close = CLOSE,
-                back =
-                    if (fromHub)
-                        Component.text(text(SettingsMessage.SETTINGS_BACK)) to clickKey(BACK)
-                    else null,
+                titleInBody = true,
             )
+        }
     }
 }
