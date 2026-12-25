@@ -373,6 +373,14 @@ internal object MenuArt {
     val materialTopRight = sprite("v4_material_top_right", 9, 9)
     val materialTab = sprite("v4_material_tab", 36, 36)
     val materialTabSelected = sprite("v4_material_tab_selected", 36, 36)
+    val hubBack =
+        MenuSprite(
+            "hub_back",
+            6,
+            18,
+            18,
+            font = net.kyori.adventure.key.Key.key("grounds", "menu/hub"),
+        )
     val materialClose = sprite("v4_material_close", 18, 18)
     val materialModeAutomatic = sprite("v4_material_mode_automatic", 162, 18)
     val materialModeManual = sprite("v4_material_mode_manual", 162, 18)

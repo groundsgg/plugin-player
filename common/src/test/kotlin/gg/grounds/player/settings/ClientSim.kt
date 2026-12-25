@@ -128,6 +128,12 @@ internal object ClientSim {
             if (c is TextComponent) {
                 val click = (c.clickEvent()?.payload() as? ClickEvent.Payload.Custom)?.key()
                 @Suppress("UNCHECKED_CAST") val hover = c.hoverEvent()?.value() as? Component
+                val visibleHover =
+                    if (c.font()?.value() == "menu/nav_hit") {
+                        val children = requireNotNull(hover).children()
+                        check(children.first().font()?.value() == "menu/outline")
+                        children[1]
+                    } else hover
                 for (ch in c.content()) {
                     if (ch == '\n') {
                         lines += mutableListOf<Glyph>()
@@ -135,6 +141,7 @@ internal object ClientSim {
                     }
                     val adv =
                         when {
+                            c.font()?.value() == "menu/nav_hit" -> 18
                             c.font() == MenuFonts.SPACE -> spaceAdvance.getValue(ch)
                             c.font() in setOf(MenuFonts.ART, MenuFonts.CURRENT_ART) ||
                                 ModalBackdropFonts.isArt(c.font()) ->
@@ -164,7 +171,7 @@ internal object ClientSim {
                                             TextDecoration.State.TRUE,
                                     )
                         }
-                    lines.last() += Glyph(adv, c.font(), ch, click, hover)
+                    lines.last() += Glyph(adv, c.font(), ch, click, visibleHover)
                 }
             }
             c.children().forEach(::walk)
@@ -183,6 +190,10 @@ internal object ClientSim {
             line.map { g ->
                 val area =
                     when {
+                        g.font?.value() == "menu/nav_hit" -> {
+                            val y = top + 9 + g.ch.code - 0xe000
+                            Area(x, y, x + 18, y + 1, true, g.click, g.hover)
+                        }
                         g.font == MenuFonts.SPACE ->
                             Area(x, top, x + g.advance, top + 9, false, g.click, g.hover)
                         g.font in setOf(MenuFonts.ART, MenuFonts.CURRENT_ART) ||

@@ -99,7 +99,10 @@ class SettingsRendererTest {
                 canvas.elements
                     .filterIsInstance<Element.Hit>()
                     .filter { it.action != null }
-                    .all { it.y % 9 == 0 && it.h % 9 == 0 }
+                    .all {
+                        if (it.navigation) it.w == 18 && it.h == 18
+                        else it.y % 9 == 0 && it.h % 9 == 0
+                    }
             )
             ClientSim.assertWellFormed(canvas)
             ClientSim.assertHitsExact(canvas)

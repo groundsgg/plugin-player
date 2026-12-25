@@ -41,6 +41,7 @@ enum class SettingsMessage(
     SETTINGS_OFF_LABEL("settings.menu.off.label"),
     SETTINGS_ON("settings.menu.on"),
     SETTINGS_OFF("settings.menu.off"),
+    SETTINGS_BACK("settings.menu.back"),
     SETTINGS_PREVIOUS("settings.menu.previous"),
     SETTINGS_NEXT("settings.menu.next"),
     SETTINGS_CLOSE("settings.menu.close"),

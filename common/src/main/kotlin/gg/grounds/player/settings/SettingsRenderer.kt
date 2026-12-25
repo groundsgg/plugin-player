@@ -122,15 +122,7 @@ internal object SettingsRenderer {
             NamedTextColor.WHITE,
             role = MenuFonts.Role.HEADER,
         )
-        c.art(MenuArt.materialClose, c.width - 31, 10)
-        c.hit(
-            c.width - 31,
-            9,
-            18,
-            27,
-            CLOSE_MENU,
-            Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
-        )
+        c.closeButton(c.width - 31, 10, CLOSE_MENU, text(SettingsMessage.SETTINGS_CLOSE))
         tabs(c, ui.tab, text)
         val sectionTitle =
             text(
@@ -438,14 +430,11 @@ internal object SettingsRenderer {
                 )
             }
         c.art(MenuArt.currentPopupLanguage, p.x + 9, p.y + 6)
-        c.art(MenuArt.materialClose, p.x + p.width - 27, p.y + 6)
-        c.hit(
+        c.closeButton(
             p.x + p.width - 27,
-            p.y,
-            18,
-            27,
+            p.y + 6,
             CLOSE_MODAL,
-            Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
+            text(SettingsMessage.SETTINGS_CLOSE),
         )
         SettingsMenu.LANGUAGES.forEachIndexed { index, language ->
             val x = p.x + 22

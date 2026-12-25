@@ -207,6 +207,27 @@ class SettingsMenuTest {
     }
 
     @Test
+    fun `hub back is scoped to the viewer and revision and absent for direct opens`() {
+        val player = TestPlayer()
+        var returns = 0
+        withMenu { menu, platform, _ ->
+            menu.openFromHub(player) { returns++ }
+            val opening = tabClick(platform.shown.takeNext().second, "Back")
+            val key = tabClick(platform.shown.takeNext().second, "Back")
+            menu.onClick(player, opening)
+            menu.onClick(TestPlayer(), key)
+            assertEquals(0, returns)
+            menu.onClick(player, key)
+            menu.onClick(player, key)
+            assertEquals(1, returns)
+            menu.open(player)
+            assertTrue(platform.shown.takeNext().second.back == null)
+            menu.onClick(player, key)
+            assertEquals(1, returns)
+        }
+    }
+
+    @Test
     fun `shortcut shows the real loading dialog before held snapshots and updates the same geometry`() {
         val player = TestPlayer()
         val release = CompletableFuture<Unit>()

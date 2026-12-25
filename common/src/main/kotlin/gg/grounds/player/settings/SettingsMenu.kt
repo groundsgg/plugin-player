@@ -69,6 +69,7 @@ class SettingsMenu<P : Audience>(
         val tokenOwner: UUID = UUID.randomUUID()
         @Volatile var read: Read? = null
         var state: State? = null
+        var back: (() -> Unit)? = null
         var uiState = SettingsUiState(Tab.GENERAL)
         var knownLanguage: SettingsLanguage? = null
         var languageSource: SettingsLanguage? = null
@@ -230,7 +231,10 @@ class SettingsMenu<P : Audience>(
     /** The advancement shortcut needs the real dialog before its settings have loaded. */
     fun openShortcut(player: P) = open(player, Tab.GENERAL, showOpening = true)
 
-    private fun open(player: P, tab: Tab, showOpening: Boolean) =
+    fun openFromHub(player: P, back: () -> Unit) =
+        open(player, Tab.GENERAL, showOpening = false, back = back)
+
+    private fun open(player: P, tab: Tab, showOpening: Boolean, back: (() -> Unit)? = null) =
         onOwner(player) {
             val id = platform.id(player)
             val session =
@@ -244,6 +248,7 @@ class SettingsMenu<P : Audience>(
                         Session(player, id)
                     }
                 } ?: return@onOwner
+            session.back = back
             session.uiState = SettingsUiState(tab)
             session.state?.tab = tab
             session.read?.let {
@@ -254,7 +259,7 @@ class SettingsMenu<P : Audience>(
             val read = Read(tab)
             val languageSource = platform.language(player)
             session.read = read
-            if (showOpening) showOpening(session, read)
+            if (showOpening || back != null) showOpening(session, read)
             // Showing the dialog may synchronously close it or replace this connection.
             if (!registered(session) || session.read !== read) return@onOwner
             val result =
@@ -263,7 +268,7 @@ class SettingsMenu<P : Audience>(
                 }
             if (result == null) {
                 session.read = null
-                platform.openFailed(player)
+                failedOpen(session)
                 sendFeedback(session, SettingsMessage.SETTINGS_UNAVAILABLE)
                 return@onOwner
             }
@@ -274,7 +279,7 @@ class SettingsMenu<P : Audience>(
                     session.read = null
                     if (failure != null) {
                         logger.warn("Failed to load settings (playerId={})", id, failure)
-                        platform.openFailed(player)
+                        failedOpen(session)
                         sendFeedback(session, SettingsMessage.SETTINGS_UNAVAILABLE)
                     } else {
                         state.tab = read.tab
@@ -286,6 +291,15 @@ class SettingsMenu<P : Audience>(
                 }
             }
         }
+
+    private fun failedOpen(session: Session<P>) {
+        val home = session.back
+        if (home == null) platform.openFailed(session.player)
+        else {
+            forget(session.player)
+            home()
+        }
+    }
 
     private fun load(id: UUID, worker: Executor, current: () -> Boolean): CompletableFuture<State> {
         fun <T> read(request: PlayerSettingsClient.Request<T>): CompletableFuture<T> =
@@ -336,7 +350,15 @@ class SettingsMenu<P : Audience>(
                 return@onOwner
             }
             val action = tokens.consume(session.tokenOwner, key) ?: return@onOwner
+            if (action == BACK) {
+                val returnToHub = session.back ?: return@onOwner
+                runCatching { player.playSound(CLICK_SOUND) }
+                forget(player)
+                returnToHub()
+                return@onOwner
+            }
             if (action == SettingsRenderer.CLOSE_MENU) {
+                runCatching { player.playSound(CLICK_SOUND) }
                 closeView(session)
                 return@onOwner
             }
@@ -756,10 +778,10 @@ class SettingsMenu<P : Audience>(
             if (current == session.languageSource) session.knownLanguage ?: current else current
         val text = textFor(messages, language?.effective ?: messages.localeOf(session.player))
         val canvas = openingLayout(read.tab, text, language?.let { languageIndex(it.stored) })
-        platform.showOpening(
-            session.player,
-            dialog(canvas, tokens.revision(session.tokenOwner), text),
-        )
+        val fromHub = session.back != null
+        val opening = dialog(canvas, tokens.revision(session.tokenOwner), text, fromHub)
+        if (fromHub) platform.show(session.player, opening)
+        else platform.showOpening(session.player, opening)
     }
 
     private fun show(session: Session<P>, state: State) {
@@ -777,6 +799,7 @@ class SettingsMenu<P : Audience>(
                 SettingsRenderer.render(state, session.uiState, SettingsRenderer.metrics, text),
                 tokens.revision(session.tokenOwner),
                 text,
+                session.back != null,
             ),
         )
     }
@@ -824,6 +847,7 @@ class SettingsMenu<P : Audience>(
 
         private val CLICK_SOUND =
             Sound.sound(Key.key("minecraft:ui.button.click"), Sound.Source.MASTER, 1.0f, 1.0f)
+        private val BACK = Key.key(ClickTokens.NAMESPACE, "menu/back")
         private val CLOSE: Key = Key.key(ClickTokens.NAMESPACE, "menu/close")
 
         /**
@@ -936,13 +960,21 @@ class SettingsMenu<P : Audience>(
             canvas: BodyCanvas,
             clickKey: (Key) -> Key,
             text: (SettingsMessage) -> String,
-        ) =
-            SettingsDialog(
+            fromHub: Boolean = false,
+        ): SettingsDialog {
+            // Modal backdrops have no hub font. Only the popup owns navigation until it closes.
+            if (fromHub && !canvas.hasModal) {
+                canvas.art(MenuArt.hubBack, 12, 9)
+                canvas.hit(12, 9, 18, 18, BACK, Component.text(text(SettingsMessage.SETTINGS_BACK)))
+            }
+            return SettingsDialog(
                 title = Component.text(text(SettingsMessage.SETTINGS_TITLE)),
                 body = canvas.render(clickKey),
                 width = canvas.width + BODY_SLACK,
                 done = Component.text(text(SettingsMessage.SETTINGS_DONE)),
                 close = CLOSE,
+                titleInBody = true,
             )
+        }
     }
 }

@@ -13,12 +13,16 @@ import net.kyori.adventure.text.Component
  * would re-grab the mouse and recentre the cursor until the next dialog arrives. With NONE the
  * client never closes it, so [done] closes it server-side.
  */
-class SettingsDialog(
+class SettingsDialog
+@JvmOverloads
+constructor(
     val title: Component,
     val body: Component,
     val width: Int,
     val done: Component,
     val close: Key,
+    val back: Pair<Component, Key>? = null,
+    val titleInBody: Boolean = false,
 )
 
 /** A language preference already loaded for this connection, including client-language fallback. */
@@ -64,4 +68,13 @@ interface SettingsHooks {
 
     /** A language choice was stored; [tag] is null for "follow the client". */
     fun languageSaved(playerId: UUID, tag: String?)
+}
+
+/** Optional extension supplied by the lobby. Other hosts keep the settings shortcut. */
+interface HubHooks : SettingsHooks {
+    fun openHub(
+        player: net.kyori.adventure.audience.Audience,
+        show: (SettingsDialog) -> Unit,
+        settings: () -> Unit,
+    )
 }
