@@ -176,11 +176,11 @@ class RegionTabTest {
         val rowX = SettingsMenu.X + 220
         assertEquals(
             RegionTab.AUTOMATIC,
-            ClientSim.clickAt(picked, rowX, SettingsRenderer.REGION_CARD_TOP + 17),
+            ClientSim.clickAt(picked, rowX, SettingsRenderer.REGION_CARD_TOP + 34),
             "automatic row clicks while a region is set",
         )
         assertNull(
-            ClientSim.clickAt(canvas, rowX, SettingsRenderer.REGION_CARD_TOP + 17),
+            ClientSim.clickAt(canvas, rowX, SettingsRenderer.REGION_CARD_TOP + 34),
             "and not while it is already automatic",
         )
     }

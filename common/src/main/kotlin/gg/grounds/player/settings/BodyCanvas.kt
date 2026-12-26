@@ -51,7 +51,7 @@ internal sealed interface Element {
         val h: Int,
         val action: Key?,
         val hover: Component? = null,
-        val navigation: Boolean = false,
+        val outlined: Boolean = false,
     ) : Element
 }
 
@@ -70,8 +70,8 @@ internal sealed interface Element {
  * plain space elsewhere. The strips both make the band count as part of the line and carry the
  * click; the art drawn after them has no click and never takes one.
  *
- * Hits therefore belong on the 9 px grid (y and h multiples of 9): two hits sharing a line cannot
- * be told apart, and the line goes to whichever covers more of it.
+ * Ordinary hits therefore belong on the 9 px grid (y and h multiples of 9): two hits sharing a line
+ * cannot be told apart, and the line goes to whichever covers more of it.
  */
 internal class BodyCanvas(val width: Int, private val height: Int) {
     internal val elements = mutableListOf<Element>()
@@ -187,7 +187,12 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
 
     fun closeButton(x: Int, y: Int, action: Key, label: String) {
         art(MenuArt.materialClose, x, y)
-        elements += Element.Hit(x, y, 18, 18, action, Component.text(label), navigation = true)
+        elements += Element.Hit(x, y, 18, 18, action, Component.text(label), outlined = true)
+    }
+
+    /** Exact per-pixel hit rows. Bank indices and row codes match CompassOutline. */
+    fun button(x: Int, y: Int, w: Int, h: Int, action: Key?, hover: Component? = null) {
+        if (action != null) elements += Element.Hit(x, y, w, h, action, hover, outlined = true)
     }
 
     fun hit(x: Int, y: Int, w: Int, h: Int, action: Key?, hover: Component? = null) = apply {
@@ -213,16 +218,23 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
     /**
      * [clickKey] turns each logical action into the key actually sent, e.g. a [ClickTokens] token.
      */
-    fun render(clickKey: (Key) -> Key = { it }): Component {
+    fun render(
+        clickKey: (Key) -> Key = { it },
+        outlineHover: (Component) -> HoverEvent<*>? = { null },
+    ): Component {
         val root = Component.text()
         for (line in 0 until lineCount) {
             if (line > 0) root.append(Component.newline())
-            renderLine(line, clickKey).forEach(root::append)
+            renderLine(line, clickKey, outlineHover).forEach(root::append)
         }
         return root.build()
     }
 
-    private fun renderLine(line: Int, clickKey: (Key) -> Key): List<Component> {
+    private fun renderLine(
+        line: Int,
+        clickKey: (Key) -> Key,
+        outlineHover: (Component) -> HoverEvent<*>?,
+    ): List<Component> {
         val out = mutableListOf<Component>()
         val top = line * MenuFonts.LINE_HEIGHT
         val bottom = top + MenuFonts.LINE_HEIGHT
@@ -239,7 +251,7 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                     modal.elements.filterIsInstance<Element.Hit>().mapNotNull(modal::clip)
                 }
         hits
-            .filter { !it.navigation && it.y < bottom && it.y + it.h > top }
+            .filter { !it.outlined && it.y < bottom && it.y + it.h > top }
             .sortedByDescending { minOf(bottom, it.y + it.h) - maxOf(top, it.y) }
             .forEach { hit ->
                 if (claimed.none { it.x < hit.x + hit.w && hit.x < it.x + it.w }) claimed += hit
@@ -255,18 +267,32 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
         cursor = 0
 
         // The nav_hit bitmap uses a negative ascent to target a pixel on the following line.
-        for (hit in hits.filter { it.navigation }) {
+        for (hit in hits.filter { it.outlined }) {
             val first = maxOf(hit.y, bottom)
             val end = minOf(hit.y + hit.h, bottom + 9)
             if (first >= end) continue
-            val label = requireNotNull(hit.hover) as TextComponent
+            val label = hit.hover as? TextComponent
             val click =
                 ClickEvent.custom(
                     clickKey(requireNotNull(hit.action)),
                     BinaryTagHolder.binaryTagHolder("{}"),
                 )
-            // Row 62 in CompassOutline denotes a regular-width navigation icon.
-            val payload = (MenuFonts.textWidth(label.content()) shl 15) or (62 shl 9) or hit.x
+            val bank =
+                when (hit.w to hit.h) {
+                    18 to 18 -> 0
+                    28 to 28 -> 1
+                    28 to 14 -> 2
+                    96 to 18 -> 3
+                    126 to 18 -> 4
+                    144 to 18 -> 5
+                    190 to 18 -> 6
+                    99 to 18 -> 7
+                    else -> error("Unsupported settings control size")
+                }
+            val row = if (bank == 0) 62 else 53 + bank
+            val tooltipWidth =
+                label?.content()?.lines()?.maxOf { MenuFonts.textWidth(it) }?.coerceAtMost(511) ?: 0
+            val payload = (tooltipWidth shl 15) or (row shl 9) or hit.x
             out += space(hit.x)
             for (y in first until end) {
                 val marker =
@@ -277,14 +303,16 @@ internal class BodyCanvas(val width: Int, private val height: Int) {
                         .color(TextColor.color(payload))
                         .shadowColor(ShadowColor.none())
                         .append(space(-16))
-                val tooltip = Component.text().append(marker).append(label).build()
+                val tooltip =
+                    if (label == null) outlineHover(marker)
+                    else HoverEvent.showText(Component.text().append(marker).append(label).build())
                 out +=
-                    Component.text((0xe000 + y % 9).toChar())
+                    Component.text((0xe000 + bank * 16 + y % 9).toChar())
                         .font(Key.key("grounds", "menu/nav_hit"))
                         .shadowColor(ShadowColor.none())
                         .clickEvent(click)
-                        .hoverEvent(HoverEvent.showText(tooltip))
-                out += space(-18)
+                        .hoverEvent(tooltip)
+                out += space(-hit.w)
             }
             out += space(-hit.x)
         }

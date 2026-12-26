@@ -47,8 +47,8 @@ class ConceptNavigationTest {
                     SettingsMenu.Tab.entries.any { it.key == hit.action }
                 }
             assertEquals(6, tabs.size)
-            assertEquals(List(6) { 36 }, tabs.map { it.w })
-            assertEquals(List(6) { 36 }, tabs.map { it.h })
+            assertEquals(List(6) { 28 }, tabs.map { it.w })
+            assertEquals(List(6) { 28 }, tabs.map { it.h })
             assertEquals(
                 SettingsMenu.Tab.entries.map { text(it.label) },
                 tabs.map { plain.serialize(assertNotNull(it.hover)) },
@@ -113,15 +113,15 @@ class ConceptNavigationTest {
             canvas.elements.filterIsInstance<Element.Hit>().filter { hit ->
                 SettingsMenu.Tab.entries.any { it.key == hit.action }
             }
-        assertEquals(9, tabs.first().y - 36)
-        assertEquals(9, 90 - (tabs.first().y + tabs.first().h))
+        assertEquals(13, tabs.first().y - 36)
+        assertEquals(13, 90 - (tabs.first().y + tabs.first().h))
         assertTrue(
             kotlin.math.abs(tabs.first().x - (canvas.width - tabs.last().x - tabs.last().w)) <= 1
         )
         for (tab in tabs) {
             val art =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == tab.x + 8 && it.y == tab.y + 8
+                    it.x == tab.x + 4 && it.y == tab.y + 4
                 }
             val image = MenuPack.image(art.sprite)
             val pixels =

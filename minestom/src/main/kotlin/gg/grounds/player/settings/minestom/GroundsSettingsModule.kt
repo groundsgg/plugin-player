@@ -20,13 +20,16 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.nbt.CompoundBinaryTag
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.HoverEvent
 import net.minestom.server.MinecraftServer
 import net.minestom.server.advancements.AdvancementAction
 import net.minestom.server.advancements.AdvancementRoot
 import net.minestom.server.advancements.AdvancementTab
 import net.minestom.server.advancements.FrameType
+import net.minestom.server.adventure.MinestomDataComponentValue.dataComponentValue
 import net.minestom.server.command.builder.Command
 import net.minestom.server.dialog.Dialog
 import net.minestom.server.dialog.DialogAction
@@ -290,6 +293,16 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
 }
 
 internal object MinestomSettings : SettingsPlatform<Player> {
+    override fun outlineHover(marker: Component) =
+        HoverEvent.showItem(
+            Key.key("minecraft", "paper"),
+            1,
+            mapOf(
+                Key.key("minecraft", "item_name") to dataComponentValue(marker),
+                Key.key("minecraft", "tooltip_style") to dataComponentValue("grounds:control"),
+            ),
+        )
+
     private val LANGUAGE = Tag.Transient<SettingsLanguage>("grounds:settings-loaded-language")
 
     internal fun languageLoaded(player: Player, stored: String?) {

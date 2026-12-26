@@ -779,7 +779,14 @@ class SettingsMenu<P : Audience>(
         val text = textFor(messages, language?.effective ?: messages.localeOf(session.player))
         val canvas = openingLayout(read.tab, text, language?.let { languageIndex(it.stored) })
         val fromHub = session.back != null
-        val opening = dialog(canvas, tokens.revision(session.tokenOwner), text, fromHub)
+        val opening =
+            dialog(
+                canvas,
+                tokens.revision(session.tokenOwner),
+                text,
+                fromHub,
+                platform::outlineHover,
+            )
         if (fromHub) platform.show(session.player, opening)
         else platform.showOpening(session.player, opening)
     }
@@ -800,6 +807,7 @@ class SettingsMenu<P : Audience>(
                 tokens.revision(session.tokenOwner),
                 text,
                 session.back != null,
+                platform::outlineHover,
             ),
         )
     }
@@ -961,15 +969,23 @@ class SettingsMenu<P : Audience>(
             clickKey: (Key) -> Key,
             text: (SettingsMessage) -> String,
             fromHub: Boolean = false,
+            outlineHover: (Component) -> net.kyori.adventure.text.event.HoverEvent<*>? = { null },
         ): SettingsDialog {
             // Modal backdrops have no hub font. Only the popup owns navigation until it closes.
             if (fromHub && !canvas.hasModal) {
                 canvas.art(MenuArt.hubBack, 12, 9)
-                canvas.hit(12, 9, 18, 18, BACK, Component.text(text(SettingsMessage.SETTINGS_BACK)))
+                canvas.button(
+                    12,
+                    9,
+                    18,
+                    18,
+                    BACK,
+                    Component.text(text(SettingsMessage.SETTINGS_BACK)),
+                )
             }
             return SettingsDialog(
                 title = Component.text(text(SettingsMessage.SETTINGS_TITLE)),
-                body = canvas.render(clickKey),
+                body = canvas.render(clickKey, outlineHover),
                 width = canvas.width + BODY_SLACK,
                 done = Component.text(text(SettingsMessage.SETTINGS_DONE)),
                 close = CLOSE,

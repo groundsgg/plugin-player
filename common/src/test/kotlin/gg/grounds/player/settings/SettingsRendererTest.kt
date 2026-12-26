@@ -100,7 +100,9 @@ class SettingsRendererTest {
                     .filterIsInstance<Element.Hit>()
                     .filter { it.action != null }
                     .all {
-                        if (it.navigation) it.w == 18 && it.h == 18
+                        if (it.outlined)
+                            it.h in setOf(14, 18, 28) &&
+                                ((it.hover == null) == (it.w in setOf(99, 190)))
                         else it.y % 9 == 0 && it.h % 9 == 0
                     }
             )

@@ -66,7 +66,7 @@ class AlertSettingsFlowTest {
             }
         val node =
             nodes(dialog.body).first {
-                val hover = it.hoverEvent()?.value() as? Component
+                val hover = ClientSim.tooltip(it)
                 hover != null &&
                     plain.serialize(hover).startsWith(hint) &&
                     plain.serialize(hover).contains("click to") &&

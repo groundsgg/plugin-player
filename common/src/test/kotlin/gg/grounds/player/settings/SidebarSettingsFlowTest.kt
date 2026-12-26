@@ -63,7 +63,7 @@ class SidebarSettingsFlowTest {
     private fun sidebarClick(dialog: SettingsDialog): Key {
         val node =
             nodes(dialog.body).first {
-                val hover = it.hoverEvent()?.value() as? Component
+                val hover = ClientSim.tooltip(it)
                 hover != null &&
                     plain.serialize(hover).contains("click to") &&
                     plain.serialize(hover).startsWith("Show your sidebar") &&

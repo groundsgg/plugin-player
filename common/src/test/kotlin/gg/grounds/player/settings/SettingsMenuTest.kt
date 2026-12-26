@@ -963,8 +963,7 @@ class SettingsMenuTest {
     private fun tabClick(dialog: SettingsDialog, label: String): Key {
         val node =
             bodyNodes(dialog.body).first {
-                it.clickEvent() != null &&
-                    (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == label
+                it.clickEvent() != null && ClientSim.tooltip(it)?.let(plain::serialize) == label
             }
         return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
     }
@@ -987,7 +986,7 @@ class SettingsMenuTest {
             component.children().forEach { yieldAll(nodes(it)) }
         }
         return nodes(dialog.body).first {
-            val tooltip = it.hoverEvent()?.value() as? Component
+            val tooltip = ClientSim.tooltip(it)
             it.clickEvent() != null &&
                 tooltip != null &&
                 plain

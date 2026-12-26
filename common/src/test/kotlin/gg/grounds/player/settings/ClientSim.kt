@@ -122,18 +122,20 @@ internal object ClientSim {
     }
 
     /** Flattens the body into lines of glyphs, the way the client lays it out. */
+    fun tooltip(component: Component): Component? {
+        val hover = component.hoverEvent()?.value() as? Component ?: return null
+        if (component.font()?.value() != "menu/nav_hit") return hover
+        val children = hover.children()
+        check(children.first().font()?.value() == "menu/outline")
+        return children[1]
+    }
+
     fun lines(body: Component): List<List<Glyph>> {
         val lines = mutableListOf(mutableListOf<Glyph>())
         fun walk(c: Component) {
             if (c is TextComponent) {
                 val click = (c.clickEvent()?.payload() as? ClickEvent.Payload.Custom)?.key()
-                @Suppress("UNCHECKED_CAST") val hover = c.hoverEvent()?.value() as? Component
-                val visibleHover =
-                    if (c.font()?.value() == "menu/nav_hit") {
-                        val children = requireNotNull(hover).children()
-                        check(children.first().font()?.value() == "menu/outline")
-                        children[1]
-                    } else hover
+                val visibleHover = tooltip(c)
                 for (ch in c.content()) {
                     if (ch == '\n') {
                         lines += mutableListOf<Glyph>()
@@ -141,7 +143,8 @@ internal object ClientSim {
                     }
                     val adv =
                         when {
-                            c.font()?.value() == "menu/nav_hit" -> 18
+                            c.font()?.value() == "menu/nav_hit" ->
+                                listOf(18, 28, 28, 96, 126, 144, 190, 99)[(ch.code - 0xe000) / 16]
                             c.font() == MenuFonts.SPACE -> spaceAdvance.getValue(ch)
                             c.font() in setOf(MenuFonts.ART, MenuFonts.CURRENT_ART) ||
                                 ModalBackdropFonts.isArt(c.font()) ->
@@ -191,8 +194,8 @@ internal object ClientSim {
                 val area =
                     when {
                         g.font?.value() == "menu/nav_hit" -> {
-                            val y = top + 9 + g.ch.code - 0xe000
-                            Area(x, y, x + 18, y + 1, true, g.click, g.hover)
+                            val y = top + 9 + (g.ch.code - 0xe000) % 16
+                            Area(x, y, x + g.advance, y + 1, true, g.click, g.hover)
                         }
                         g.font == MenuFonts.SPACE ->
                             Area(x, top, x + g.advance, top + 9, false, g.click, g.hover)

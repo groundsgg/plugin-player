@@ -45,6 +45,9 @@ interface SettingsPlatform<P> {
     /** Null means the connection has not loaded its language preference yet. */
     fun language(player: P): SettingsLanguage? = null
 
+    /** Optional transparent item tooltip for controls that already display their label. */
+    fun outlineHover(marker: Component): net.kyori.adventure.text.event.HoverEvent<*>? = null
+
     fun show(player: P, dialog: SettingsDialog)
 
     /** Present the real dialog while the initial settings snapshot is loading. */
