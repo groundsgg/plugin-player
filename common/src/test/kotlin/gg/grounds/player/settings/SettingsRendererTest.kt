@@ -61,7 +61,7 @@ class SettingsRendererTest {
             )
             assertEquals(
                 6,
-                art.count { it.y == 53 && it.sprite in MenuArt.currentNavigationIcons.values },
+                art.count { it.y == 46 && it.sprite in MenuArt.currentNavigationIcons.values },
             )
             assertEquals(tab == SettingsMenu.Tab.REGION, art.any { it.sprite == MenuArt.iconHand })
             assertFalse(art.any { it.sprite == MenuArt.divider })
@@ -81,7 +81,7 @@ class SettingsRendererTest {
                 val hover =
                     canvas.elements
                         .filterIsInstance<Element.Hit>()
-                        .single { it.action == other.key }
+                        .single { it.outlined && it.action == other.key }
                         .hover
                 assertEquals(
                     text(other.label),

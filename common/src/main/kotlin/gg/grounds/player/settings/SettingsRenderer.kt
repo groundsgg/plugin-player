@@ -486,22 +486,26 @@ internal object SettingsRenderer {
     }
 
     private fun tabs(c: BodyCanvas, selected: SettingsMenu.Tab, text: (SettingsMessage) -> String) {
-        val width = 36
-        val gap = 5
-        val start =
-            (c.width -
-                (SettingsMenu.Tab.entries.size * width +
-                    (SettingsMenu.Tab.entries.size - 1) * gap)) / 2
+        val width = 62
+        val start = (c.width - SettingsMenu.Tab.entries.size * width) / 2
         SettingsMenu.Tab.entries.forEachIndexed { index, tab ->
-            val x = start + index * (width + gap)
+            val x = start + index * width
+            val center = x + width / 2
+            val name = text(tab.label)
+            val caption =
+                if (tab == SettingsMenu.Tab.CHAT) text(SettingsMessage.SETTINGS_TAB_CHAT_SHORT)
+                else name
             c.art(
                 if (tab == selected) MenuArt.materialTabSquare28Selected
                 else MenuArt.materialTabSquare28,
-                x + 4,
-                49,
+                center - 14,
+                42,
             )
-            c.art(MenuArt.currentNavigationIcons.getValue(tab.name.lowercase()), x + 8, 53)
-            c.button(x + 4, 49, 28, 28, tab.key, Component.text(text(tab.label)))
+            c.art(MenuArt.currentNavigationIcons.getValue(tab.name.lowercase()), center - 10, 46)
+            c.button(center - 14, 42, 28, 28, tab.key, Component.text(name))
+            c.centeredLabel(caption, UiRect(x, 71, width, 14), ink, role = MenuFonts.Role.HINT)
+            val labelWidth = MenuFonts.roleInk(caption, MenuFonts.Role.HINT, false).width
+            c.hit(center - labelWidth / 2, 72, labelWidth, 9, tab.key, Component.text(name))
         }
     }
 

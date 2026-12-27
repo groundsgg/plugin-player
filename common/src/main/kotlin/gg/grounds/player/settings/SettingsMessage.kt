@@ -68,6 +68,7 @@ enum class SettingsMessage(
     REGION_MENU_HINT("region.menu.hint"),
     REGION_MENU_PREFERRED("region.menu.preferred"),
     SETTINGS_TAB_REGION("settings.menu.tab.region"),
+    SETTINGS_TAB_CHAT_SHORT("settings.menu.tab.chat-short"),
     SETTINGS_TAB_CHAT("settings.menu.tab.chat"),
     SETTINGS_TAB_ALERTS("settings.menu.tab.alerts"),
     SETTINGS_TAB_GAMEPLAY("settings.menu.tab.gameplay"),

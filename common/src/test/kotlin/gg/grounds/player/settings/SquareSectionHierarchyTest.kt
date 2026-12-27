@@ -29,7 +29,7 @@ class SquareSectionHierarchyTest {
             )
         val hits =
             canvas.elements.filterIsInstance<Element.Hit>().filter { hit ->
-                SettingsMenu.Tab.entries.any { it.key == hit.action }
+                hit.outlined && SettingsMenu.Tab.entries.any { it.key == hit.action }
             }
         for (hit in hits) {
             val art =
