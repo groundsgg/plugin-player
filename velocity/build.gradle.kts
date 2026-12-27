@@ -16,7 +16,7 @@ dependencies {
     // plugin-proxy owns the ProxyServiceRegistry at runtime — compileOnly, never shaded, or the
     // registry this plugin writes into would be a different class from the one chat/social read.
     compileOnly("gg.grounds:plugin-proxy-api:2.15.0-stage.20261206.1")
-    implementation("tools.jackson.dataformat:jackson-dataformat-yaml:3.3.0")
+    implementation("tools.jackson.dataformat:jackson-dataformat-yaml:3.3.1")
     implementation("tools.jackson.module:jackson-module-kotlin:3.3.0")
 
     // compileOnly above is not visible to tests; PlayerSessionQueryImplTest needs the interface's
