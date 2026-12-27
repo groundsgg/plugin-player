@@ -993,7 +993,7 @@ class SettingsMenuTest {
                     .serialize(tooltip)
                     .startsWith(
                         if (title == "Party voice") "Automatically join"
-                        else "Show your voice above"
+                        else "Show your voice group above"
                     )
         }
     }
