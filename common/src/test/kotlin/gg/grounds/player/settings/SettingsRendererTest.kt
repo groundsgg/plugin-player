@@ -61,7 +61,7 @@ class SettingsRendererTest {
             )
             assertEquals(
                 6,
-                art.count { it.y == 53 && it.sprite in MenuArt.currentNavigationIcons.values },
+                art.count { it.y == 46 && it.sprite in MenuArt.currentNavigationIcons.values },
             )
             assertEquals(tab == SettingsMenu.Tab.REGION, art.any { it.sprite == MenuArt.iconHand })
             assertFalse(art.any { it.sprite == MenuArt.divider })
@@ -81,7 +81,7 @@ class SettingsRendererTest {
                 val hover =
                     canvas.elements
                         .filterIsInstance<Element.Hit>()
-                        .single { it.action == other.key }
+                        .single { it.outlined && it.action == other.key }
                         .hover
                 assertEquals(
                     text(other.label),
@@ -99,7 +99,12 @@ class SettingsRendererTest {
                 canvas.elements
                     .filterIsInstance<Element.Hit>()
                     .filter { it.action != null }
-                    .all { it.y % 9 == 0 && it.h % 9 == 0 }
+                    .all {
+                        if (it.outlined)
+                            it.h in setOf(14, 18, 28) &&
+                                ((it.hover == null) == (it.w in setOf(99, 190)))
+                        else it.y % 9 == 0 && it.h % 9 == 0
+                    }
             )
             ClientSim.assertWellFormed(canvas)
             ClientSim.assertHitsExact(canvas)

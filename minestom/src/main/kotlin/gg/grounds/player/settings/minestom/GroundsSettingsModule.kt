@@ -3,6 +3,7 @@ package gg.grounds.player.settings.minestom
 import gg.grounds.minigame.minestom.SidebarLocale
 import gg.grounds.minigame.minestom.SidebarVisibility
 import gg.grounds.modules.get
+import gg.grounds.player.settings.HubHooks
 import gg.grounds.player.settings.PlayerPreferenceController
 import gg.grounds.player.settings.PlayerSettingsClient
 import gg.grounds.player.settings.SettingsDialog
@@ -19,13 +20,16 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.nbt.CompoundBinaryTag
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.HoverEvent
 import net.minestom.server.MinecraftServer
 import net.minestom.server.advancements.AdvancementAction
 import net.minestom.server.advancements.AdvancementRoot
 import net.minestom.server.advancements.AdvancementTab
 import net.minestom.server.advancements.FrameType
+import net.minestom.server.adventure.MinestomDataComponentValue.dataComponentValue
 import net.minestom.server.command.builder.Command
 import net.minestom.server.dialog.Dialog
 import net.minestom.server.dialog.DialogAction
@@ -152,6 +156,25 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
                 onSidebarSaved = sidebar::saved,
             )
         this.menu = menu
+        fun openHub(player: Player, shortcut: Boolean = false) {
+            val hub = if (ctx.serverType == ServerType.LOBBY) hooks() as? HubHooks else null
+            if (hub == null) {
+                if (shortcut) menu.openShortcut(player) else menu.open(player)
+                return
+            }
+            menu.forget(player)
+            var first = shortcut
+            hub.openHub(
+                player,
+                { dialog ->
+                    if (first) {
+                        first = false
+                        MinestomSettings.showHubShortcut(player, dialog)
+                    } else MinestomSettings.show(player, dialog)
+                },
+                { menu.openFromHub(player) { openHub(player) } },
+            )
+        }
         // An empty advancements screen sends no OPENED_TAB packet. Keep a tab with a
         // background, but hide its unachieved root widget while Settings loads.
         val root =
@@ -183,7 +206,7 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
                 event.isCancelled = true
                 MinestomSettings.dispatch(event.player) {
                     if (MinestomSettings.beginShortcut(event.player))
-                        menu.openShortcut(event.player)
+                        openHub(event.player, shortcut = true)
                 }
             } else {
                 MinestomSettings.dispatch(event.player) {
@@ -221,6 +244,7 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
         this.node = node
         register("settings") { menu.open(it) }
         if (ctx.serverType == ServerType.LOBBY) {
+            register("menu") { openHub(it) }
             register("region") { menu.open(it, SettingsMenu.Tab.REGION) }
         }
     }
@@ -269,6 +293,16 @@ internal constructor(private val createClient: () -> PlayerSettingsClient) : Gro
 }
 
 internal object MinestomSettings : SettingsPlatform<Player> {
+    override fun outlineHover(marker: Component) =
+        HoverEvent.showItem(
+            Key.key("minecraft", "paper"),
+            1,
+            mapOf(
+                Key.key("minecraft", "item_name") to dataComponentValue(marker),
+                Key.key("minecraft", "tooltip_style") to dataComponentValue("grounds:control"),
+            ),
+        )
+
     private val LANGUAGE = Tag.Transient<SettingsLanguage>("grounds:settings-loaded-language")
 
     internal fun languageLoaded(player: Player, stored: String?) {
@@ -394,6 +428,13 @@ internal object MinestomSettings : SettingsPlatform<Player> {
         )
     }
 
+    internal fun showHubShortcut(player: Player, dialog: SettingsDialog) {
+        // The hub is ready immediately. Keep the probe until the synthetic Closed arrives.
+        showOpening(player, dialog)
+        player.removeTag(SHORTCUT_PENDING)
+        player.removeTag(OPENING_DIALOG_ACTIVE)
+    }
+
     override fun show(player: Player, dialog: SettingsDialog) {
         if (player.getTag(SHORTCUT_CANCELLED) == true) return
         player.removeTag(SHORTCUT_PENDING)
@@ -422,7 +463,7 @@ internal object MinestomSettings : SettingsPlatform<Player> {
     internal fun dialog(dialog: SettingsDialog): Dialog {
         val meta =
             DialogMetadata(
-                dialog.title,
+                if (dialog.titleInBody) Component.empty() else dialog.title,
                 dialog.title,
                 /* canCloseWithEscape = */ true,
                 /* pause = */ false,
@@ -431,14 +472,24 @@ internal object MinestomSettings : SettingsPlatform<Player> {
                 listOf(DialogBody.PlainMessage(dialog.body, dialog.width)),
                 emptyList(),
             )
-        return Dialog.Notice(
-            meta,
+        val done =
             DialogActionButton(
                 dialog.done,
                 null,
                 100,
                 DialogAction.Custom(dialog.close, CompoundBinaryTag.empty()),
+            )
+        val back = dialog.back ?: return Dialog.Notice(meta, done)
+        // Vanilla puts both actions in one footer and sends the second action on Escape.
+        return Dialog.Confirmation(
+            meta,
+            DialogActionButton(
+                back.first,
+                null,
+                100,
+                DialogAction.Custom(back.second, CompoundBinaryTag.empty()),
             ),
+            done,
         )
     }
 }

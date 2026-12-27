@@ -13,7 +13,7 @@ class CompactNavigationTest {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     @Test
-    fun `navigation stays centered with compact squares motifs and unchanged exact hits`() {
+    fun `navigation stays centered with compact squares motifs and exact hits`() {
         val translations =
             Translations.forBundle(
                 "gg.grounds.player.settings.messages",
@@ -31,21 +31,22 @@ class CompactNavigationTest {
             val hits =
                 c.elements
                     .filterIsInstance<Element.Hit>()
-                    .filter { h -> SettingsMenu.Tab.entries.any { it.key == h.action } }
+                    .filter { h ->
+                        h.outlined && SettingsMenu.Tab.entries.any { it.key == h.action }
+                    }
                     .sortedBy { it.x }
             assertEquals(6, hits.size)
             val arts = c.elements.filterIsInstance<Element.Art>()
             for ((index, hit) in hits.withIndex()) {
-                assertEquals(36, hit.w)
-                assertEquals(36, hit.h)
-                assertEquals(45, hit.y)
-                if (index > 0) assertEquals(5, hit.x - hits[index - 1].x - 36)
-                val face =
-                    arts.single { it.x == hit.x + 4 && it.y == 49 && it.sprite.width in 27..36 }
+                assertEquals(28, hit.w)
+                assertEquals(28, hit.h)
+                assertEquals(42, hit.y)
+                if (index > 0) assertEquals(34, hit.x - hits[index - 1].x - 28)
+                val face = arts.single { it.x == hit.x && it.y == 42 && it.sprite.width in 27..36 }
                 assertEquals(28, face.sprite.width)
                 assertEquals(28, face.sprite.height)
-                assertEquals(63, face.y + face.sprite.height / 2)
-                val icon = arts.single { it.x == hit.x + 8 && it.y == 53 }
+                assertEquals(56, face.y + face.sprite.height / 2)
+                val icon = arts.single { it.x == hit.x + 4 && it.y == 46 }
                 assertEquals(20, icon.sprite.width)
                 assertEquals(20, icon.sprite.height)
                 val image = MenuPack.image(icon.sprite)
@@ -58,9 +59,9 @@ class CompactNavigationTest {
                 assertTrue(ink.maxOf { it.first } - ink.minOf { it.first } + 1 <= 18)
                 assertTrue(ink.maxOf { it.second } - ink.minOf { it.second } + 1 <= 18)
             }
-            assertEquals(233, hits.last().x + 4 + 28 - (hits.first().x + 4))
+            assertEquals(338, hits.last().x + 28 - hits.first().x)
             assertTrue(
-                kotlin.math.abs((hits.first().x + hits.last().x + 36) / 2.0 - c.width / 2.0) <= .5
+                kotlin.math.abs((hits.first().x + hits.last().x + 28) / 2.0 - c.width / 2.0) <= .5
             )
             ClientSim.assertWellFormed(c)
             ClientSim.assertHitsExact(c)

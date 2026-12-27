@@ -32,7 +32,7 @@ class ConceptNavigationTest {
     }
 
     @Test
-    fun `icon tabs retain full localized hover names without painted captions`() {
+    fun `icon tabs retain full localized hover names alongside compact captions`() {
         val plain = PlainTextComponentSerializer.plainText()
         for (text in texts.values) {
             val canvas =
@@ -44,19 +44,27 @@ class ConceptNavigationTest {
                 )
             val tabs =
                 canvas.elements.filterIsInstance<Element.Hit>().filter { hit ->
-                    SettingsMenu.Tab.entries.any { it.key == hit.action }
+                    hit.outlined && SettingsMenu.Tab.entries.any { it.key == hit.action }
                 }
             assertEquals(6, tabs.size)
-            assertEquals(List(6) { 36 }, tabs.map { it.w })
-            assertEquals(List(6) { 36 }, tabs.map { it.h })
+            assertEquals(List(6) { 28 }, tabs.map { it.w })
+            assertEquals(List(6) { 28 }, tabs.map { it.h })
             assertEquals(
                 SettingsMenu.Tab.entries.map { text(it.label) },
                 tabs.map { plain.serialize(assertNotNull(it.hover)) },
             )
-            assertTrue(
-                canvas.elements.filterIsInstance<Element.Label>().none { it.y in 36..80 },
-                "Tab captions must be replaced by icon hover names",
-            )
+            val captions =
+                canvas.elements.filterIsInstance<Element.Label>().filter { it.y in 70..81 }
+            assertEquals(6, captions.size)
+            val hits =
+                canvas.elements.filterIsInstance<Element.Hit>().filter {
+                    it.y == 72 && !it.outlined
+                }
+            assertEquals(tabs.map { it.action }, hits.map { it.action })
+            captions.forEachIndexed { index, caption ->
+                assertTrue(caption.width <= 60, caption.text)
+                assertEquals(tabs[index].x + 14, hits[index].x + hits[index].w / 2)
+            }
         }
         assertEquals(108, metrics.contentTop)
     }
@@ -111,17 +119,17 @@ class ConceptNavigationTest {
             )
         val tabs =
             canvas.elements.filterIsInstance<Element.Hit>().filter { hit ->
-                SettingsMenu.Tab.entries.any { it.key == hit.action }
+                hit.outlined && SettingsMenu.Tab.entries.any { it.key == hit.action }
             }
-        assertEquals(9, tabs.first().y - 36)
-        assertEquals(9, 90 - (tabs.first().y + tabs.first().h))
+        assertEquals(6, tabs.first().y - 36)
+        assertEquals(20, 90 - (tabs.first().y + tabs.first().h))
         assertTrue(
             kotlin.math.abs(tabs.first().x - (canvas.width - tabs.last().x - tabs.last().w)) <= 1
         )
         for (tab in tabs) {
             val art =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == tab.x + 8 && it.y == tab.y + 8
+                    it.x == tab.x + 4 && it.y == tab.y + 4
                 }
             val image = MenuPack.image(art.sprite)
             val pixels =

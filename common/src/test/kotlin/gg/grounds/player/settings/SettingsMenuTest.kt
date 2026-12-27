@@ -207,6 +207,27 @@ class SettingsMenuTest {
     }
 
     @Test
+    fun `hub back is scoped to the viewer and revision and absent for direct opens`() {
+        val player = TestPlayer()
+        var returns = 0
+        withMenu { menu, platform, _ ->
+            menu.openFromHub(player) { returns++ }
+            val opening = tabClick(platform.shown.takeNext().second, "Back")
+            val key = tabClick(platform.shown.takeNext().second, "Back")
+            menu.onClick(player, opening)
+            menu.onClick(TestPlayer(), key)
+            assertEquals(0, returns)
+            menu.onClick(player, key)
+            menu.onClick(player, key)
+            assertEquals(1, returns)
+            menu.open(player)
+            assertTrue(platform.shown.takeNext().second.back == null)
+            menu.onClick(player, key)
+            assertEquals(1, returns)
+        }
+    }
+
+    @Test
     fun `shortcut shows the real loading dialog before held snapshots and updates the same geometry`() {
         val player = TestPlayer()
         val release = CompletableFuture<Unit>()
@@ -942,8 +963,7 @@ class SettingsMenuTest {
     private fun tabClick(dialog: SettingsDialog, label: String): Key {
         val node =
             bodyNodes(dialog.body).first {
-                it.clickEvent() != null &&
-                    (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == label
+                it.clickEvent() != null && ClientSim.tooltip(it)?.let(plain::serialize) == label
             }
         return (node.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key()
     }
@@ -966,14 +986,14 @@ class SettingsMenuTest {
             component.children().forEach { yieldAll(nodes(it)) }
         }
         return nodes(dialog.body).first {
-            val tooltip = it.hoverEvent()?.value() as? Component
+            val tooltip = ClientSim.tooltip(it)
             it.clickEvent() != null &&
                 tooltip != null &&
                 plain
                     .serialize(tooltip)
                     .startsWith(
                         if (title == "Party voice") "Automatically join"
-                        else "Show your voice above"
+                        else "Show your voice group above"
                     )
         }
     }

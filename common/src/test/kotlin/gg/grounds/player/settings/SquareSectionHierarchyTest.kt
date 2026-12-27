@@ -19,7 +19,7 @@ class SquareSectionHierarchyTest {
         }
 
     @Test
-    fun `visible buttons are smaller squares inside unchanged hit cells with four pixel icon padding`() {
+    fun `visible buttons are squares with matching hit cells with four pixel icon padding`() {
         val canvas =
             SettingsRenderer.render(
                 SettingsMenu.State(2, "eu", true, false),
@@ -29,7 +29,7 @@ class SquareSectionHierarchyTest {
             )
         val hits =
             canvas.elements.filterIsInstance<Element.Hit>().filter { hit ->
-                SettingsMenu.Tab.entries.any { it.key == hit.action }
+                hit.outlined && SettingsMenu.Tab.entries.any { it.key == hit.action }
             }
         for (hit in hits) {
             val art =
@@ -47,13 +47,13 @@ class SquareSectionHierarchyTest {
                     "Selected material stays gold",
                 )
             }
-            assertEquals(36, hit.w)
-            assertEquals(36, hit.h)
-            assertEquals(hit.x + 18.0, art.x + 14.0)
-            assertEquals(hit.y + 18.0, art.y + 14.0)
+            assertEquals(28, hit.w)
+            assertEquals(28, hit.h)
+            assertEquals(hit.x + 14.0, art.x + 14.0)
+            assertEquals(hit.y + 14.0, art.y + 14.0)
             val icon =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == hit.x + 8 && it.y == hit.y + 8
+                    it.x == hit.x + 4 && it.y == hit.y + 4
                 }
             assertEquals(4, icon.x - art.x)
             assertEquals(4, icon.y - art.y)

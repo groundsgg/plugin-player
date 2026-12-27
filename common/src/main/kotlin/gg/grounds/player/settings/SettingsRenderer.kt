@@ -122,15 +122,7 @@ internal object SettingsRenderer {
             NamedTextColor.WHITE,
             role = MenuFonts.Role.HEADER,
         )
-        c.art(MenuArt.materialClose, c.width - 31, 10)
-        c.hit(
-            c.width - 31,
-            9,
-            18,
-            27,
-            CLOSE_MENU,
-            Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
-        )
+        c.closeButton(c.width - 31, 10, CLOSE_MENU, text(SettingsMessage.SETTINGS_CLOSE))
         tabs(c, ui.tab, text)
         val sectionTitle =
             text(
@@ -291,11 +283,11 @@ internal object SettingsRenderer {
                             UiRect(choiceX + 4, choiceY, field.width - 21, 18),
                         )
                         c.art(MenuArt.v4LanguageChevron, bounds.x + bounds.width - 20, choiceY + 5)
-                        c.hit(
+                        c.button(
                             choiceX,
-                            bounds.y,
+                            choiceY,
                             field.width,
-                            bounds.height,
+                            18,
                             OPEN_LANGUAGE,
                             Component.text(text(SettingsMessage.SETTINGS_LANGUAGE)),
                         )
@@ -340,11 +332,11 @@ internal object SettingsRenderer {
                             shadow = false,
                             bold = true,
                         )
-                        c.hit(
+                        c.button(
                             control.x,
-                            control.y,
+                            bounds.y + (SettingsLayout.face(bounds).height - 14) / 2,
                             control.width,
-                            control.height,
+                            14,
                             card.action
                                 ?: Key.key(
                                     ClickTokens.NAMESPACE,
@@ -438,14 +430,11 @@ internal object SettingsRenderer {
                 )
             }
         c.art(MenuArt.currentPopupLanguage, p.x + 9, p.y + 6)
-        c.art(MenuArt.materialClose, p.x + p.width - 27, p.y + 6)
-        c.hit(
+        c.closeButton(
             p.x + p.width - 27,
-            p.y,
-            18,
-            27,
+            p.y + 6,
             CLOSE_MODAL,
-            Component.text(text(SettingsMessage.SETTINGS_CLOSE)),
+            text(SettingsMessage.SETTINGS_CLOSE),
         )
         SettingsMenu.LANGUAGES.forEachIndexed { index, language ->
             val x = p.x + 22
@@ -465,7 +454,7 @@ internal object SettingsRenderer {
                 UiRect(x + 24, y, 142, 18),
                 if (index == selected) ink else NamedTextColor.WHITE,
             )
-            c.hit(x, y, 190, 18, languageChoice(index))
+            c.button(x, y, 190, 18, languageChoice(index))
         }
     }
 
@@ -497,22 +486,26 @@ internal object SettingsRenderer {
     }
 
     private fun tabs(c: BodyCanvas, selected: SettingsMenu.Tab, text: (SettingsMessage) -> String) {
-        val width = 36
-        val gap = 5
-        val start =
-            (c.width -
-                (SettingsMenu.Tab.entries.size * width +
-                    (SettingsMenu.Tab.entries.size - 1) * gap)) / 2
+        val width = 62
+        val start = (c.width - SettingsMenu.Tab.entries.size * width) / 2
         SettingsMenu.Tab.entries.forEachIndexed { index, tab ->
-            val x = start + index * (width + gap)
+            val x = start + index * width
+            val center = x + width / 2
+            val name = text(tab.label)
+            val caption =
+                if (tab == SettingsMenu.Tab.CHAT) text(SettingsMessage.SETTINGS_TAB_CHAT_SHORT)
+                else name
             c.art(
                 if (tab == selected) MenuArt.materialTabSquare28Selected
                 else MenuArt.materialTabSquare28,
-                x + 4,
-                49,
+                center - 14,
+                42,
             )
-            c.art(MenuArt.currentNavigationIcons.getValue(tab.name.lowercase()), x + 8, 53)
-            c.hit(x, 45, width, 36, tab.key, Component.text(text(tab.label)))
+            c.art(MenuArt.currentNavigationIcons.getValue(tab.name.lowercase()), center - 10, 46)
+            c.button(center - 14, 42, 28, 28, tab.key, Component.text(name))
+            c.centeredLabel(caption, UiRect(x, 71, width, 14), ink, role = MenuFonts.Role.HINT)
+            val labelWidth = MenuFonts.roleInk(caption, MenuFonts.Role.HINT, false).width
+            c.hit(center - labelWidth / 2, 72, labelWidth, 9, tab.key, Component.text(name))
         }
     }
 
@@ -569,15 +562,15 @@ internal object SettingsRenderer {
             x + (if (automatic) 0 else modeWidth) + modeWidth - 15,
             y + 6,
         )
-        c.hit(
+        c.button(
             x,
-            bounds.y,
+            y,
             modeWidth,
-            bounds.height,
+            18,
             if (state.region.value == null && !ui.choosingManualRegion) null
             else RegionTab.AUTOMATIC,
         )
-        c.hit(x + modeWidth, bounds.y, modeWidth, bounds.height, MANUAL_REGION)
+        c.button(x + modeWidth, y, modeWidth, 18, MANUAL_REGION)
     }
 
     private fun value(

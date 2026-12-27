@@ -25,6 +25,13 @@ class PopupRefinementTest {
         )
 
     @Test
+    fun `opening language from the hub keeps the same backdrop as direct settings`() {
+        val direct = SettingsMenu.dialog(popup(), { it }, text)
+        val hub = SettingsMenu.dialog(popup(), { it }, text, fromHub = true)
+        assertEquals(direct.body, hub.body)
+    }
+
+    @Test
     fun `every modal backdrop artwork has a real emitted glyph provider`() {
         val files = MenuPack.files()
         for (art in popup().elements.filterIsInstance<Element.Art>()) {

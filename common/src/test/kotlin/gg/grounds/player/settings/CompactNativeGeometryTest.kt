@@ -75,10 +75,10 @@ class CompactNativeGeometryTest {
             val labels = canvas.elements.filterIsInstance<Element.Label>()
             val navigation =
                 canvas.elements.filterIsInstance<Element.Hit>().filter { hit ->
-                    SettingsMenu.Tab.entries.any { it.key == hit.action }
+                    hit.outlined && SettingsMenu.Tab.entries.any { it.key == hit.action }
                 }
             assertEquals(6, navigation.size)
-            assertTrue(navigation.all { it.w == 36 && it.h == 36 && it.y == 45 })
+            assertTrue(navigation.all { it.outlined && it.w == 28 && it.h == 28 && it.y == 42 })
             val plain =
                 net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
             assertEquals(

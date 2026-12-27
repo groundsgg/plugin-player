@@ -40,3 +40,10 @@ dependencies {
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:6.1.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.1.3")
 }
+
+// Both lobby and player name this subproject "minestom". In a local composite Gradle would
+// otherwise select just one of the two gg.grounds:minestom modules for the host.
+if (providers.gradleProperty("spielehubPlayerSources").isPresent) {
+    group = "gg.grounds.player.local"
+    base.archivesName.set("plugin-player-minestom")
+}

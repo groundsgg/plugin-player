@@ -127,13 +127,27 @@ internal object RegionTab {
                 "Europe" -> if (text(SettingsMessage.SETTINGS_LANGUAGE) == "Langue") "fr" else "en"
                 else -> "en"
             }
-        val picked = Continent.of(region)
-        val pieces = MenuArt.conceptMap.getValue("$locale/${picked?.code ?: "auto"}")
-        pieces.forEachIndexed { index, sprite -> c.art(sprite, x + index * 122, y) }
         val hintX = c.width - 9 - MenuFonts.textWidth(hint)
         c.art(MenuArt.iconHand, hintX - 12, hintY)
         val hintInk = MenuFonts.inkBounds(hint)
         c.label(hint, hintX, hintY + (9 - hintInk.height) / 2 - hintInk.y, DARK, shadow = false)
+        drawMap(c, x, y, region, locale) { continent, picked ->
+            (if (continent.pickable && continent != picked) pick(continent) else null) to
+                card(continent, picked, live, text)
+        }
+    }
+
+    fun drawMap(
+        c: BodyCanvas,
+        x: Int,
+        y: Int,
+        region: String?,
+        locale: String,
+        action: (Continent, Continent?) -> Pair<Key?, Component?>,
+    ) {
+        val picked = Continent.of(region)
+        val pieces = MenuArt.conceptMap.getValue("$locale/${picked?.code ?: "auto"}")
+        pieces.forEachIndexed { index, sprite -> c.art(sprite, x + index * 122, y) }
         // Output rows are native 9px hit bands; their inverse source interval uses exactly
         // the composite bitmap's 332x132 ->366x146 transform (including its 1px sea border).
         for (dy in 0 until 146 step 9) {
@@ -144,14 +158,8 @@ internal object RegionTab {
                 WorldMap.runs(sourceTop, maxOf(1, sourceBottom - sourceTop))) {
                 val left = (rx + 1) * 366 / 332
                 val right = (rx + w + 1) * 366 / 332
-                c.hit(
-                    x + left,
-                    y + dy,
-                    right - left,
-                    9,
-                    if (continent.pickable && continent != picked) pick(continent) else null,
-                    card(continent, picked, live, text),
-                )
+                val (key, hover) = action(continent, picked)
+                c.hit(x + left, y + dy, right - left, 9, key, hover)
             }
         }
     }

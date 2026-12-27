@@ -69,7 +69,7 @@ class LanguageSettingsFlowTest {
         val main = platform.dialog()
         val open =
             nodes(main.body).first {
-                (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) == "Language" &&
+                ClientSim.tooltip(it)?.let(plain::serialize) == "Language" &&
                     it.clickEvent() != null
             }
         menu.onClick(player, (open.clickEvent()!!.payload() as ClickEvent.Payload.Custom).key())
@@ -88,8 +88,8 @@ class LanguageSettingsFlowTest {
                 val main = platform.dialog()
                 val language =
                     nodes(main.body).first {
-                        (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
-                            "Language" && it.clickEvent() != null
+                        ClientSim.tooltip(it)?.let(plain::serialize) == "Language" &&
+                            it.clickEvent() != null
                     }
                 menu.onClick(
                     player,
@@ -108,8 +108,8 @@ class LanguageSettingsFlowTest {
                 val again = platform.dialog()
                 val open =
                     nodes(again.body).first {
-                        (it.hoverEvent()?.value() as? Component)?.let(plain::serialize) ==
-                            "Language" && it.clickEvent() != null
+                        ClientSim.tooltip(it)?.let(plain::serialize) == "Language" &&
+                            it.clickEvent() != null
                     }
                 menu.onClick(
                     player,

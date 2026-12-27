@@ -47,7 +47,7 @@ class HeaderTabModeRefinementTest {
     }
 
     @Test
-    fun `visible tabs follow the smaller square correction inside unchanged grid hits`() {
+    fun `visible tabs follow the exact bounds of their icons`() {
         val text = texts.getValue("de")
         val canvas =
             SettingsRenderer.render(
@@ -58,20 +58,20 @@ class HeaderTabModeRefinementTest {
             )
         val hits =
             canvas.elements.filterIsInstance<Element.Hit>().filter { hit ->
-                SettingsMenu.Tab.entries.any { it.key == hit.action }
+                hit.outlined && SettingsMenu.Tab.entries.any { it.key == hit.action }
             }
         for (hit in hits) {
             val button =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == hit.x + 4 && it.y == 49 && it.sprite.width == 28
+                    it.x == hit.x && it.y == 42 && it.sprite.width == 28
                 }
             assertEquals(28, button.sprite.height)
-            assertEquals(36, hit.h)
-            assertEquals(45, hit.y)
-            assertTrue(abs(button.y + 14.0 - (hit.y + 18.0)) <= .5)
+            assertEquals(28, hit.h)
+            assertEquals(42, hit.y)
+            assertTrue(abs(button.y + 14.0 - (hit.y + 14.0)) <= .5)
             val icon =
                 canvas.elements.filterIsInstance<Element.Art>().single {
-                    it.x == hit.x + 8 && it.sprite in MenuArt.currentNavigationIcons.values
+                    it.x == hit.x + 4 && it.sprite in MenuArt.currentNavigationIcons.values
                 }
             assertEquals(20, icon.sprite.width)
             assertEquals(20, icon.sprite.height)

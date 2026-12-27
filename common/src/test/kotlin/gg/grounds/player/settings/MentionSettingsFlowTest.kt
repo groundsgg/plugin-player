@@ -60,7 +60,7 @@ class MentionSettingsFlowTest {
     private fun mentionClick(dialog: SettingsDialog): Key {
         val node =
             nodes(dialog.body).first {
-                val hover = it.hoverEvent()?.value() as? Component
+                val hover = ClientSim.tooltip(it)
                 hover != null &&
                     plain.serialize(hover).contains("click to") &&
                     plain.serialize(hover).startsWith("Play a sound") &&
